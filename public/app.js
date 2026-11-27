@@ -949,11 +949,12 @@ function curConvPanel(){const k=ui.curConv,a=C.accounts[k.i];if(!a)return'';cons
   <p class="small" style="margin:0">Moneta has <b>${fmt(old,a.cur)}</b> here. Type what the bank shows in ${k.to}. Each past movement keeps its ${C.settings.base} value, so your funds stay exactly the same; only this account's amounts are rescaled.</p>
   <div class="isr"><span class="m">Balance at the bank in ${k.to}</span><input id="cc-bal" type="text" inputmode="decimal" data-b="curConv.bal" value="${esc(k.bal||'')}" placeholder="0.00"></div>
   ${rate?`<p class="small muted" style="margin:0">That is about <b>${symOf(a.cur)}${fmtN(rate>=1?rate:1/rate,'USD')}</b> per ${rate>=1?symOf(k.to)+'1':symOf(a.cur)+'1'} on average${!toBaseCur?` · today's rate is ${symOf(C.settings.base)}${fmtN(+C.settings.fx,'USD')}, so it is worth ${fmt(nb*fxOf(k.to))} today`:''}.</p>`:''}
-  <div class="row-btns"><button class="btn pri" data-act="curConvGo" ${nb>0?'':'disabled'}>Change to ${k.to}</button><button class="btn" data-act="curConvClose">Cancel</button></div></div>`}
+  <div class="row-btns"><button class="btn pri" data-act="curConvGo" ${nb>0?'':'disabled'}>Change to ${k.to}</button><button class="btn" data-act="curRelabel" title="Use this when the currency was set wrong and the amounts are already in ${k.to}">Only fix the label: amounts are already in ${k.to}</button><button class="btn" data-act="curConvClose">Cancel</button></div></div>`}
 ['input','change'].forEach(t=>document.addEventListener(t,e=>{const el=e.target;const m=/^s-ac-(\d+)$/.exec(el.id||'');if(!m)return;const i=+m[1],a=C.accounts[i];if(!a||el.value===a.cur)return;
   if(txOnAcc(a.id).length||Math.abs(+a.open||0)>0.004){e.stopImmediatePropagation();const to=el.value;el.value=a.cur;if(t==='change'||!ui.curConv){ui.curConv={i,to,bal:''};render();setTimeout(()=>{const x=$('cc-bal');if(x)x.focus()},40)}}},true));
 Object.assign(acts,{
   curConvClose(){ui.curConv=null;render()},
+  curRelabel(){const k=ui.curConv,a=C.accounts[k.i];if(!a)return;const was=a.cur,to=k.to;a.cur=to;saveCfg();ui.curConv=null;record(a.name+' label '+to,()=>{a.cur=was;saveCfg()},()=>{a.cur=to;saveCfg()});render();toast(a.name+' is labeled '+to+' again. No amounts changed: '+fmt(balances()[a.id],to),true)},
   async curConvGo(){const k=ui.curConv,a=C.accounts[k.i];if(!a||ui.busy)return;const id=a.id,nb=r2(num(k.bal)),old=balances()[id];if(!(nb>0))return toast('Type the balance at the bank.');
     const f=Math.abs(old)>0.5?nb/old:fxOf(a.cur)/fxOf(k.to),fb0=JSON.stringify(fundBals()),before=txOnAcc(id).map(clone),aBefore=clone(a),dBefore=clone(D);
     const changed=[];for(const x0 of before){const x=clone(x0),fd=fundDelta(x0);
