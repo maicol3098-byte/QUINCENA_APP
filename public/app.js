@@ -8,7 +8,15 @@ function norm(c){c=c||{};c.settings=Object.assign({base:'CRC',fx:500,paydays:[15
 const clone=o=>JSON.parse(JSON.stringify(o));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/[,\s₡$]/g,''));return isFinite(n)?n:0};
+function calc(v){let t=String(v==null?'':v).replace(/[,\s₡$]/g,'').replace(/[x×X]/g,'*').replace(/÷/g,'/').replace(/^=/,'');let i=0;
+  if(!t||!/^[-+*/().\d]+$/.test(t))return NaN;t+=')'.repeat(Math.max(0,(t.match(/\(/g)||[]).length-(t.match(/\)/g)||[]).length));
+  const peek=()=>t[i],num_=()=>{const m=/^\d*\.?\d+/.exec(t.slice(i));if(!m)throw 0;i+=m[0].length;return parseFloat(m[0])},
+    fac=()=>{if(peek()==='+'){i++;return fac()}if(peek()==='-'){i++;return -fac()}if(peek()==='('){i++;const v=add();if(peek()!==')')throw 0;i++;return v}return num_()},
+    mul=()=>{let v=fac();while(peek()==='*'||peek()==='/'){const o=t[i++],w=fac();if(o==='/'&&w===0)throw 0;v=o==='*'?v*w:v/w}return v},
+    add=()=>{let v=mul();while(peek()==='+'||peek()==='-'){const o=t[i++];v=o==='+'?v+mul():v-mul()}return v};
+  try{const v=add();return i===t.length&&isFinite(v)?v:NaN}catch(e){return NaN}}
+const isExpr=v=>/\d\s*[-+*/x×÷]\s*[₡$]?\s*[-+(\d.]|^\s*=|\(/.test(String(v==null?'':v));
+const num=v=>{const s0=String(v==null?'':v);let n=isExpr(s0)?calc(s0.replace(/[-+*/x×÷(]+\s*$/,'')):parseFloat(s0.replace(/[,\s₡$]/g,''));return isFinite(n)?n:0};
 const r2=n=>Math.round(n*100)/100;
 const $=id=>document.getElementById(id);
 
@@ -385,7 +393,7 @@ function reconCard(a,s){const id=a.id,d=D.cards[id]||{target:'',lines:[]},L=d.li
   <td><select id="dl-${id}-${i}-k" data-dr="${id}.lines.${i}.k">${opt('out',isCard(a)?'Charge':'Spend',k)}${opt('in',isCard(a)?'Refund':'Income',k)}<optgroup label="Transfer to">${others.map(x=>opt('to:'+x.id,'→ '+x.name,k)).join('')}</optgroup><optgroup label="${isCard(a)?'Payment from':'Transfer from'}">${others.filter(x=>!isCard(x)).map(x=>opt('from:'+x.id,'← '+x.name,k)).join('')}</optgroup></select></td>
   <td>${tr?'':`<select id="dl-${id}-${i}-c" data-dr="${id}.lines.${i}.c">${catOpts(l.c,k==='in'?['income']:['expense','bill'])}</select>`}</td><td>${role?`<select id="dl-${id}-${i}-f" data-dr="${id}.lines.${i}.f">${fundOpts(l.f,role==='tag'?'No':'Choose…')}</select>`:''}</td>
   <td style="white-space:nowrap"><button class="btn sm" data-act="dupLine" data-id="${id}" data-i="${i}" aria-label="Duplicate line" title="Duplicate">⧉</button> <button class="btn sm" data-act="rmLine" data-id="${id}" data-i="${i}" aria-label="Remove line" title="Remove">×</button></td></tr>`}).join('')}</table></div>
-  <p class="muted small" style="margin:6px 0 0">Drag ⠿ to reorder; hold Ctrl (Option on Mac) as you drop to copy; drop on another account to move lines there. Shift-click selects a range. Ctrl+C, Ctrl+V, Ctrl+D and Delete work on selected lines; Ctrl+Z undoes and Ctrl+Y redoes.</p>`:`<p class="muted small" style="margin:10px 0 0">Copied rows paste here with Ctrl+V.</p>`}
+  <p class="muted small" style="margin:6px 0 0">Drag ⠿ to reorder; hold Ctrl (Option on Mac) as you drop to copy; drop on another account to move lines there. Shift-click selects a range. Ctrl+C, Ctrl+V, Ctrl+D and Delete work on selected lines; Ctrl+Z undoes and Ctrl+Y redoes. Amounts take math: 1500+2300, 3*4500, 90000/2.</p>`:`<p class="muted small" style="margin:10px 0 0">Copied rows paste here with Ctrl+V.</p>`}
   <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap"><button class="link" data-act="addLine" data-id="${id}">+ Line</button><button class="link" data-act="togglePaste" data-id="${id}">${ui.pasteOpen===id?'Hide paste box':'Paste from the bank'}</button></div>
   ${ui.pasteOpen===id?`<div style="margin-top:10px"><textarea id="paste-${id}" data-b="paste.${id}" rows="4" placeholder="Paste rows copied from your bank: one movement per line, with its amount and, if it has one, its date">${esc(ui.paste[id]||'')}</textarea><button class="btn sm" data-act="paste" data-id="${id}" style="margin-top:6px;background:var(--paper)">Turn into lines</button></div>`:''}
   <div class="totals" id="dt-${id}">${draftTotals(id)}</div>
@@ -532,6 +540,18 @@ function interestSec(){const ic=intCat(),L=ic?T.filter(x=>x.t==='income'&&x.c===
   <div class="cols12" role="img" aria-label="Interest by month for the last twelve months">${keys.map(k=>`<div class="colb" title="${fmt(mon[k]||0)}"><div class="colt"><i style="height:${((mon[k]||0)/max*100).toFixed(1)}%"></i></div><span>${pd(k+'-01').toLocaleDateString('en-US',{month:'short'})}</span></div>`).join('')}</div>
   ${ids.map(id=>{const a=acc(id);return a?`<div class="row"><div class="t">${esc(a.name)}</div><span class="lead"></span><div class="v">${fmt(by[id]||0,a.cur)}</div></div>`:''}).join('')}
   ${L.length?'':'<p class="muted small">Nothing recorded yet. On Payday, when one of these accounts holds more than your lines add up to, add the difference as interest.</p>'}`)}
+
+/* ---------- math in amount fields ---------- */
+let calcBub=null;
+function showCalc(el){const v=el.value;if(!isExpr(v)){hideCalc();return}const r=calc(v.replace(/[-+*/x×÷(]+\s*$/,''));if(!calcBub){calcBub=document.createElement('div');calcBub.className='calcbub';document.body.appendChild(calcBub)}
+  calcBub.textContent=isFinite(r)?'= '+r2(r).toLocaleString('en-US',{maximumFractionDigits:2}):'…';calcBub.classList.toggle('bad',!isFinite(r));const b=el.getBoundingClientRect();calcBub.style.left=Math.round(b.left)+'px';calcBub.style.top=Math.round(b.bottom+6)+'px';calcBub.hidden=false}
+function hideCalc(){if(calcBub)calcBub.hidden=true}
+const amtField=el=>el&&el.tagName==='INPUT'&&el.getAttribute('inputmode')==='decimal';
+document.addEventListener('input',e=>{if(amtField(e.target))showCalc(e.target)});
+document.addEventListener('focusout',e=>{if(amtField(e.target))hideCalc()});
+// when you leave the field, the sum is replaced by its result, before anything else reads it
+document.addEventListener('change',e=>{const el=e.target;if(!amtField(el)||!isExpr(el.value))return;const r=calc(el.value);if(!isFinite(r))return;el.value=String(r2(r));el.dispatchEvent(new Event('input',{bubbles:true}));hideCalc()},true);
+document.addEventListener('keydown',e=>{const el=e.target;if(e.key==='Enter'&&amtField(el)&&isExpr(el.value)){const r=calc(el.value);if(isFinite(r)){el.value=String(r2(r));el.dispatchEvent(new Event('input',{bubbles:true}))}hideCalc()}},true);
 
 /* ---------- select, copy, paste, duplicate and drag ---------- */
 let drag=null;
