@@ -240,3 +240,5 @@ body.dragging,body.dragging *{cursor:grabbing!important;user-select:none!importa
 
 .calcbub{position:fixed;z-index:70;pointer-events:none;background:var(--ink);color:var(--bg);font-weight:600;font-size:13px;padding:4px 10px;border-radius:99px;box-shadow:0 6px 18px -8px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
 .calcbub.bad{background:var(--amber)}
+
+input.hasf:not(:focus){text-decoration:underline dotted color-mix(in srgb,var(--accent) 70%,transparent);text-underline-offset:4px;text-decoration-thickness:2px}

@@ -213,7 +213,7 @@ function paint(){if(!me)return paintAuth();const ae=document.activeElement,fid=a
   if(ui.edit)$('modalIn').innerHTML=editModal();$('modal').classList.toggle('on',!!ui.edit);
   if(ui.toast)$('toast').innerHTML=esc(ui.toast)+(ui.toastUndo&&ui.undo?'<button data-act="undo">Undo</button>':'');$('toast').classList.toggle('on',!!ui.toast);$('toast').classList.toggle('act',!!(ui.toast&&ui.toastUndo&&ui.undo));
   if(fid){const n=$(fid);if(n){n.focus();if(isTxt){n.value=raw;try{n.setSelectionRange(ss,ss)}catch(e){}}}}
-  animate()}
+  markFormulas();animate()}
 const prev={},reduce=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
 function animate(){document.querySelectorAll('[data-k]').forEach(el=>{const k=el.dataset.k;
   if(el.dataset.w!=null){const w=el.dataset.w+'%';el.style.width=prev[k]!=null?prev[k]:'0%';prev[k]=w;requestAnimationFrame(()=>requestAnimationFrame(()=>{el.style.width=w}))}
@@ -295,7 +295,7 @@ function txForm(o,p){const types=[['expense','Spend'],['income','Income'],['tran
   <div class="g2"><label class="f">Date<input id="${p}-d" type="date" data-b="${p}.d" value="${esc(o.d)}"></label>
   <label class="f">Note<input id="${p}-n" type="text" data-b="${p}.n" value="${esc(o.n)}" placeholder="What was it?"></label></div></div>`}
 function buildTx(o){const amt=num(o.amt);if(!amt||(amt<0&&o.t!=='expense'))return'Enter an amount above zero.';if(!o.d)return'Pick a date.';
-  const x={t:o.t,d:o.d,amt:r2(amt),n:(o.n||'').trim()};
+  const x={t:o.t,d:o.d,amt:r2(amt),n:(o.n||'').trim()};if(o.amtf&&isExpr(o.amtf)&&Math.abs(calc(o.amtf)-amt)<0.005)x.amtf=String(o.amtf);
   if(o.t==='fund'){if(!fund(o.f)||!fund(o.ff))return'Choose the fund to take from and the fund to move it to.';if(o.f===o.ff)return'Choose two different funds.';x.f=o.f;x.ff=o.ff;x.base=x.amt;return x}
   if(!acc(o.a))return'Choose an account.';x.a=o.a;x.base=toBase(x.amt,o.a);
   if(o.t==='transfer'){if(!acc(o.to)||o.to===o.a)return'Choose where the money goes.';x.to=o.to;if(curOf(o.a)!==curOf(o.to))x.toAmt=r2(num(o.toAmt)||x.amt*fxOf(curOf(o.a))/fxOf(curOf(o.to)))}
@@ -322,14 +322,14 @@ function impact(s){const o=ui.qa,amt=num(o.amt);if(!(amt>0))return'<div class="i
 function txRow(x,selectable){const a=acc(x.a),c=cat(x.c),sv=x.t==='expense'?-x.amt:x.amt,io=x.t==='expense'||x.t==='income',sign=io?(sv<0?'−':'+'):'';
   const title=x.n||(c?c.name:x.t==='transfer'?'Transfer':x.t==='fund'?'Fund move':x.t==='adjust'?'Balance correction':'Uncategorized');
   const meta=[nice(x.d),x.t==='transfer'?(a?a.name:'?')+' → '+((acc(x.to)||{}).name||'?'):x.t==='fund'?[fund(x.ff)&&fund(x.ff).name,fund(x.f)&&fund(x.f).name].filter(Boolean).join(' → '):(a?a.name:''),c&&x.n?c.name:'',x.t!=='fund'&&x.f&&fund(x.f)?'fund: '+fund(x.f).name:''].filter(Boolean).join(' · ');
-  const fresh=(ui.fresh&&ui.fresh.id===x.id&&Date.now()-ui.fresh.t<1100)||(ui.freshSet&&ui.freshSet.ids.includes(x.id)&&Date.now()-ui.freshSet.t<1100);
-  if(selectable===true){const sl=isSel('tx','',x.id);return`<div class="li txr${sl?' sel':''}${fresh?' fresh':''}" data-tx="${x.id}"><input type="checkbox" class="rsel" data-act="sel" data-kind="tx" data-key="${x.id}" ${sl?'checked':''} aria-label="Select"><span class="grip" data-grip="tx" data-key="${x.id}" title="Drag onto the Add panel to copy it">⠿</span><button class="txb" data-act="edit" data-id="${x.id}"><div><div class="t">${esc(title)}</div><div class="m">${esc(meta)}</div></div><span class="lead"></span><div class="v ${(io&&sv>0)||(x.t==='adjust'&&x.amt>0)?'pos':''}">${sign}${fmt(io?Math.abs(x.amt):x.amt,x.t==='fund'?null:curOf(x.a))}</div></button></div>`}
-  return`<button class="li${fresh?' fresh':''}" data-act="edit" data-id="${x.id}"><div><div class="t">${esc(title)}</div><div class="m">${esc(meta)}</div></div><span class="lead"></span><div class="v ${(io&&sv>0)||(x.t==='adjust'&&x.amt>0)?'pos':''}">${sign}${fmt(io?Math.abs(x.amt):x.amt,x.t==='fund'?null:curOf(x.a))}</div></button>`}
+  const fx=x.amtf?`<div class="m" title="Formula">= ${esc(x.amtf)}</div>`:'';const fresh=(ui.fresh&&ui.fresh.id===x.id&&Date.now()-ui.fresh.t<1100)||(ui.freshSet&&ui.freshSet.ids.includes(x.id)&&Date.now()-ui.freshSet.t<1100);
+  if(selectable===true){const sl=isSel('tx','',x.id);return`<div class="li txr${sl?' sel':''}${fresh?' fresh':''}" data-tx="${x.id}"><input type="checkbox" class="rsel" data-act="sel" data-kind="tx" data-key="${x.id}" ${sl?'checked':''} aria-label="Select"><span class="grip" data-grip="tx" data-key="${x.id}" title="Drag onto the Add panel to copy it">⠿</span><button class="txb" data-act="edit" data-id="${x.id}"><div><div class="t">${esc(title)}</div><div class="m">${esc(meta)}</div></div><span class="lead"></span><div class="v ${(io&&sv>0)||(x.t==='adjust'&&x.amt>0)?'pos':''}">${sign}${fmt(io?Math.abs(x.amt):x.amt,x.t==='fund'?null:curOf(x.a))}${fx}</div></button></div>`}
+  return`<button class="li${fresh?' fresh':''}" data-act="edit" data-id="${x.id}"><div><div class="t">${esc(title)}</div><div class="m">${esc(meta)}</div></div><span class="lead"></span><div class="v ${(io&&sv>0)||(x.t==='adjust'&&x.amt>0)?'pos':''}">${sign}${fmt(io?Math.abs(x.amt):x.amt,x.t==='fund'?null:curOf(x.a))}${fx}</div></button>`}
 function editModal(){const e=ui.edit;return`<header class="sh"><h2>Edit movement</h2><button class="link sp" data-act="closeEdit" data-force="1">Close</button></header>
   ${e.t==='adjust'?`<p class="muted">Balance correction of ${fmt(e.amtRaw,curOf(e.a))} on ${esc((acc(e.a)||{}).name)}.</p>`:txForm(e,'edit')}
   <div style="display:flex;gap:8px;margin-top:16px">${e.t==='adjust'?'':'<button class="btn pri" data-act="saveEdit">Save</button><button class="btn" data-act="dupTx" data-id="'+e.id+'">Duplicate</button>'}<button class="btn danger" data-act="delTx" data-id="${e.id}">${ui.confirm==='tx'+e.id?'Confirm delete':'Delete'}</button></div>`}
 
-function lineForm(id,l){const k=l.k||'out',o={amt:String(l.amt==null?'':l.amt),d:l.d||ui.dd||today(),n:l.n||'',c:l.c||'',f:l.f||'',ff:'',toAmt:''};
+function lineForm(id,l){const k=l.k||'out',o={amt:String(l.amt==null?'':l.amt),amtf:l.amtf||'',d:l.d||ui.dd||today(),n:l.n||'',c:l.c||'',f:l.f||'',ff:'',toAmt:''};
   if(k==='in'){o.t='income';o.a=id}else if(k.startsWith('to:')){o.t='transfer';o.a=id;o.to=k.slice(3);o.c=''}
   else if(k.startsWith('from:')){o.t='transfer';o.a=k.slice(5);o.to=id;o.c='';if(curOf(o.a)!==curOf(id)){o.toAmt=o.amt;o.amt=String(r2(num(l.amt)*fxOf(curOf(id))/fxOf(curOf(o.a))))}}
   else{o.t='expense';o.a=id}return o}
@@ -547,11 +547,21 @@ function showCalc(el){const v=el.value;if(!isExpr(v)){hideCalc();return}const r=
   calcBub.textContent=isFinite(r)?'= '+r2(r).toLocaleString('en-US',{maximumFractionDigits:2}):'…';calcBub.classList.toggle('bad',!isFinite(r));const b=el.getBoundingClientRect();calcBub.style.left=Math.round(b.left)+'px';calcBub.style.top=Math.round(b.bottom+6)+'px';calcBub.hidden=false}
 function hideCalc(){if(calcBub)calcBub.hidden=true}
 const amtField=el=>el&&el.tagName==='INPUT'&&el.getAttribute('inputmode')==='decimal';
+function fPath(el){const d=el.dataset;return d.dr!=null?[D.cards,d.dr]:d.b!=null?[ui,d.b]:d.cfg!=null?[C,d.cfg]:null}
+function getPath(o,p){return p.split('.').reduce((a,k)=>a==null?a:a[k],o)}
+function storedF(el){const fp=fPath(el),v=fp&&getPath(fp[0],fp[1]+'f');return v&&isExpr(v)?String(v):''}
+// after each render, fields that hold a formula show its result and remember the formula
+function markFormulas(){document.querySelectorAll('input[inputmode="decimal"]').forEach(el=>{const fx=storedF(el);if(fx){el.dataset.f=fx;el.classList.add('hasf');el.title='Formula: '+fx+'  (click to edit)'}else if(el.dataset.f){delete el.dataset.f;el.classList.remove('hasf');el.removeAttribute('title')}})}
+// leaving the field (or Enter) turns a sum into its result and keeps the sum as the field's formula
+function commitFormula(el){const fp=fPath(el),v=el.value.trim();
+  if(isExpr(v)){const r=calc(v);if(!isFinite(r))return;if(fp)setPath(fp[0],fp[1]+'f',v);el.dataset.f=v;el.classList.add('hasf');el.value=String(r2(r));el.dispatchEvent(new Event('input',{bubbles:true}));hideCalc()}
+  else if(fp){const old=getPath(fp[0],fp[1]+'f');if(old&&!(v!==''&&Math.abs(num(v)-r2(calc(old)))<0.005)){setPath(fp[0],fp[1]+'f','');delete el.dataset.f;el.classList.remove('hasf');el.dispatchEvent(new Event('input',{bubbles:true}))}}}
+document.addEventListener('focusin',e=>{const el=e.target;if(!amtField(el))return;const fx=el.dataset.f||storedF(el);if(fx&&el.value!==fx){el.value=fx;try{el.setSelectionRange(fx.length,fx.length)}catch(_){}}if(fx)showCalc(el)},true);
 document.addEventListener('input',e=>{if(amtField(e.target))showCalc(e.target)});
-document.addEventListener('focusout',e=>{if(amtField(e.target))hideCalc()});
+document.addEventListener('focusout',e=>{const el=e.target;if(!amtField(el))return;hideCalc();const fx=el.dataset.f;if(fx&&el.value===fx){const r=calc(fx);if(isFinite(r))el.value=String(r2(r))}});
 // when you leave the field, the sum is replaced by its result, before anything else reads it
-document.addEventListener('change',e=>{const el=e.target;if(!amtField(el)||!isExpr(el.value))return;const r=calc(el.value);if(!isFinite(r))return;el.value=String(r2(r));el.dispatchEvent(new Event('input',{bubbles:true}));hideCalc()},true);
-document.addEventListener('keydown',e=>{const el=e.target;if(e.key==='Enter'&&amtField(el)&&isExpr(el.value)){const r=calc(el.value);if(isFinite(r)){el.value=String(r2(r));el.dispatchEvent(new Event('input',{bubbles:true}))}hideCalc()}},true);
+document.addEventListener('change',e=>{if(amtField(e.target))commitFormula(e.target)},true);
+document.addEventListener('keydown',e=>{const el=e.target;if(e.key==='Enter'&&amtField(el)&&isExpr(el.value))commitFormula(el)},true);
 
 /* ---------- select, copy, paste, duplicate and drag ---------- */
 let drag=null;
@@ -568,7 +578,7 @@ function selTx(){const s=new Set(ui.sel.keys);return T.filter(x=>s.has(x.id))}
 function kindName(k){return k==='out'?'Spend':k==='in'?'Income':k.startsWith('to:')?'To '+((acc(k.slice(3))||{}).name||''):'From '+((acc(k.slice(5))||{}).name||'')}
 function lineText(l){const c=cat(l.c),f=fund(l.f);return[l.d||'',l.n||'',l.amt==null?'':l.amt,kindName(l.k||'out'),c?c.name:'',f?f.name:''].join('\t')}
 function txText(x){const a=acc(x.a),c=cat(x.c);return[x.d,x.n||'',a?a.name:'',c?c.name:x.t==='transfer'?'To '+((acc(x.to)||{}).name||''):x.t,x.t==='expense'?-x.amt:x.amt].join('\t')}
-function txLine(x){if(x.t!=='expense'&&x.t!=='income'&&x.t!=='transfer')return null;return{acc:x.a,l:{n:x.n||'',amt:x.amt,k:x.t==='expense'?'out':x.t==='income'?'in':'to:'+x.to,c:x.t==='transfer'?'':(x.c||''),f:x.f||''}}}
+function txLine(x){if(x.t!=='expense'&&x.t!=='income'&&x.t!=='transfer')return null;return{acc:x.a,l:{n:x.n||'',amt:x.amt,amtf:x.amtf||'',k:x.t==='expense'?'out':x.t==='income'?'in':'to:'+x.to,c:x.t==='transfer'?'':(x.c||''),f:x.f||''}}}
 function fitLine(l,id){l=clone(l);const k=l.k||'out',other=k.includes(':')?k.split(':')[1]:'';if(other&&(other===id||!acc(other)||(k.startsWith('from:')&&isCard(acc(other))))){l.k='out'}if(l.c&&cat(l.c)&&(cat(l.c).kind==='income')!==((l.k||'out')==='in'))l.c='';return l}
 async function pasteTx(){const ids=await dupTxList(ui.clip.tx);setSel('tx','',ids);render();toastU(plural(ids.length,'movement')+' pasted',async()=>{for(const id of ids)await delTx(id)},async()=>{for(const c of ids.made)await putTx(clone(c))})}
 function buildClip(){if(ui.sel.kind==='draft'){const L=selLines();return L.length?{text:L.map(lineText).join('\n'),items:L.map(l=>({acc:ui.sel.acc,l:clone(l)}))}:null}
@@ -647,7 +657,7 @@ function endDrag(d){if(d.hl)d.hl.classList.remove('droptarget');d.ghost.remove()
   const t=d.target;
   if(d.kind==='draft'&&t&&t.type==='pos')return reorderLines(d.acc,d.keys,t.idx,d.copy);
   if(d.kind==='draft'&&t&&t.type==='acc')return moveLinesTo(d.acc,d.keys,t.id,d.copy);
-  if(d.kind==='tx'&&t&&t.type==='slip'){const x=T.find(y=>y.id===d.keys[0]);if(x){ui.qa=Object.assign(blank(),{t:x.t==='adjust'?'expense':x.t,amt:String(x.amt),a:x.a||ui.qa.a,to:x.to||'',toAmt:x.toAmt!=null?String(x.toAmt):'',c:x.c||'',f:x.f||'',ff:x.ff||'',d:today(),n:x.n||''});setDesk(true,true);
+  if(d.kind==='tx'&&t&&t.type==='slip'){const x=T.find(y=>y.id===d.keys[0]);if(x){ui.qa=Object.assign(blank(),{t:x.t==='adjust'?'expense':x.t,amt:String(x.amt),amtf:x.amtf||'',a:x.a||ui.qa.a,to:x.to||'',toAmt:x.toAmt!=null?String(x.toAmt):'',c:x.c||'',f:x.f||'',ff:x.ff||'',d:today(),n:x.n||''});setDesk(true,true);
       return toast(d.keys.length>1?'The first one is in the Add panel. Use Copy to drafts to bring several.':'Copied into the Add panel, dated today. Change what you need and press Add.')}}
   if(d.opened){$('shell').classList.remove('open');document.body.classList.remove('desk-open')}
   render()}
@@ -692,8 +702,8 @@ const acts={
   span(d){const r=d.v==='all'?{start:'',end:''}:d.v==='month'?monthOf(today()):periodOf(today());ui.filter.from=r.start;ui.filter.to=r.end;render()},
   set(d){setPath(ui,d.path,d.val);render()},
   toggleDesk(){setDesk(!deskOpen(),true)},
-  async addTx(){const x=buildTx(ui.qa);if(typeof x==='string')return toast(x);x.id=uid();const id=await putTx(x);if(!id)return;{const y=clone(x);record('Add movement',()=>delTx(id),()=>putTx(clone(y)))}ui.recent.unshift(id);ui.fresh={id,t:Date.now()};ui.qa.amt='';ui.qa.n='';ui.qa.toAmt='';render();const el=$('qa-amt');if(el)el.focus()},
-  edit(d){const x=T.find(y=>y.id===d.id);if(!x)return;ui.confirm='';ui.edit={id:x.id,t:x.t,amt:String(x.amt),amtRaw:x.amt,a:x.a||'',to:x.to||'',toAmt:x.toAmt!=null?String(x.toAmt):'',c:x.c||'',f:x.f||'',ff:x.ff||'',d:x.d,n:x.n||''};render()},
+  async addTx(){const x=buildTx(ui.qa);if(typeof x==='string')return toast(x);x.id=uid();const id=await putTx(x);if(!id)return;{const y=clone(x);record('Add movement',()=>delTx(id),()=>putTx(clone(y)))}ui.recent.unshift(id);ui.fresh={id,t:Date.now()};ui.qa.amt='';ui.qa.amtf='';ui.qa.n='';ui.qa.toAmt='';render();const el=$('qa-amt');if(el)el.focus()},
+  edit(d){const x=T.find(y=>y.id===d.id);if(!x)return;ui.confirm='';ui.edit={id:x.id,t:x.t,amt:String(x.amt),amtf:x.amtf||'',amtRaw:x.amt,a:x.a||'',to:x.to||'',toAmt:x.toAmt!=null?String(x.toAmt):'',c:x.c||'',f:x.f||'',ff:x.ff||'',d:x.d,n:x.n||''};render()},
   closeEdit(d,el,e){if(!d.force&&e&&e.target.closest('[data-stop]'))return;ui.edit=null;render()},
   async saveEdit(){const x=buildTx(ui.edit);if(typeof x==='string')return toast(x);x.id=ui.edit.id;const o=T.find(y=>y.id===x.id);if(o&&o.src)x.src=o.src;if(o&&o.fd!=null&&x.f)x.fd=(o.fd<0?-1:1)*Math.abs(x.t==='transfer'&&x.toAmt!=null?x.toAmt*fxOf(curOf(x.to)):x.base);ui.edit=null;const o0=o?clone(o):null;await putTx(x);if(o0){const y=clone(x);record('Edit movement',()=>putTx(clone(o0)),()=>putTx(clone(y)))}render()},
   async delTx(d){if(ui.confirm!=='tx'+d.id){ui.confirm='tx'+d.id;return render()}ui.confirm='';ui.edit=null;const g0=T.find(y=>y.id===d.id),g=g0?clone(g0):null;await delTx(d.id);if(g){record('Delete movement',()=>putTx(clone(g)),()=>delTx(g.id));toast('Movement deleted',true)}render()},
