@@ -402,12 +402,12 @@ function reconCard(a,s){const id=a.id,d=D.cards[id]||{target:'',lines:[]},L=d.li
   <div class="totals" id="dt-${id}">${draftTotals(id)}</div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">${(()=>{const sn=selOn('draft',id)?selLines().filter(l=>num(l.amt)>0).length:0;return sn?`<button class="btn pri" data-act="post" data-id="${id}">Post ${sn} selected line${sn===1?'':'s'}</button>`:`<button class="btn pri" data-act="post" data-id="${id}" ${nPost?'':'disabled'}>Post ${nPost>1?'all '+nPost+' lines':nPost?'1 line':'lines'}</button>`})()}
   ${df!=null&&Math.abs(df)>=1?`<button class="btn" style="background:var(--paper)" data-act="adjust" data-id="${id}" title="Use this when the difference is an old balance or something you will not list one by one">Record the ${fmt(Math.abs(df),a.cur)} difference as a correction</button>`:''}
-  ${a.interest&&df!=null&&df>=1?`<button class="btn" style="background:var(--paper)" data-act="intLine" data-id="${id}">Add ${fmt(df,a.cur)} as interest</button>`:''}
+  ${a.interest&&df!=null&&df>=1?`<button class="btn" style="background:var(--paper)" data-act="intOpen" data-id="${id}" aria-expanded="${ui.intSplit&&ui.intSplit.id===id}">Add ${fmt(df,a.cur)} as interest</button>`:''}
   ${!nPost&&(df==null||Math.abs(df)<1)?`<button class="btn" style="background:var(--paper)" data-act="checked" data-id="${id}">Mark checked</button>`:''}
   ${isCard(a)?`<label class="f" style="flex:1;min-width:120px">Pay from<select id="pf-${id}" data-b="pay.${id}.from">${accOpts(from,x=>!isCard(x))}</select></label>
   ${isSav(from)?`<label class="f" style="flex:1;min-width:120px">From which fund<select id="pfu-${id}" data-b="pay.${id}.f">${fundOpts(p.f,'Choose…')}</select></label>`:''}
   <label class="f" style="width:110px">Amount ${a.cur}<input id="pa-${id}" type="text" inputmode="decimal" data-b="pay.${id}.amt" value="${esc(p.amt!=null?p.amt:(owed>0?owed:''))}"></label>
-  <button class="btn" style="background:var(--paper)" data-act="payCard" data-id="${id}">Record payment</button>`:''}</div>`}
+  <button class="btn" style="background:var(--paper)" data-act="payCard" data-id="${id}">Record payment</button>`:''}</div>${ui.intSplit&&ui.intSplit.id===id&&a.interest&&df!=null&&df>=1?intPanel(a,df):''}`}
 function saveStep(s,step){const v=savePlan(s);
   if(!v.planned.length||!v.from||!v.to)return step(3,'Move money into savings','','<p class="muted">In Setup, give a fund a monthly plan and mark at least one account as holding fund money.</p>');
   return step(3,'Move money into savings',`<span class="aside">monthly plan split across ${v.P} payday${v.P>1?'s':''}</span>`,`<p class="muted small" style="margin:0 0 12px">Each amount is recorded as a transfer into savings and credited to its fund, so funds and savings always match.</p>
@@ -904,3 +904,35 @@ Object.assign(acts,{
     record('New loan '+n,()=>{C.funds=C.funds.filter(x=>x.id!==y.id);saveCfg()},()=>{C.funds.push(clone(y));saveCfg()});render();toast('Loan for '+loanName(f)+' created',true)},
   loanUnmark(d){const f=fund(d.id);if(!f)return;f.loan=false;saveCfg();record('Fund '+f.name,()=>{f.loan=true;saveCfg()},()=>{f.loan=false;saveCfg()});render();toast(f.name+' is a normal fund again',true)}});
 document.addEventListener('change',e=>{const el=e.target;if(!el.dataset||el.dataset.loanopen==null)return;const f=C.funds[+el.dataset.loanopen];if(!f)return;const was=f.open,v=-r2(num(el.value));f.open=v;saveCfg();record('Starting amount',()=>{f.open=was;saveCfg()},()=>{f.open=v;saveCfg()});render()});
+
+/* ---------- interest split by month ----------
+   The gap on an interest account is usually several months of interest that were
+   never written down. Split it: earlier months get the amounts you know, the
+   current month gets whatever is left. Each month becomes its own interest line. */
+const ymAdd=(ym,n)=>{const d=new Date(+ym.slice(0,4),+ym.slice(5,7)-1+n,1);return iso(d).slice(0,7)};
+const ymEnd=ym=>iso(new Date(+ym.slice(0,4),+ym.slice(5,7),0));
+const ymName=ym=>new Date(+ym.slice(0,4),+ym.slice(5,7)-1,1).toLocaleDateString('en-US',{month:'long',year:'numeric'});
+function intHist(id){const ic=intCat(),m={};if(ic)T.forEach(x=>{if(x.t==='income'&&x.c===ic.id&&x.a===id){const k=x.d.slice(0,7);m[k]=r2((m[k]||0)+x.amt)}});return m}
+function intMonths(id){const cur=(ui.dd||today()).slice(0,7),h=intHist(id),done=Object.keys(h).filter(k=>k<cur).sort(),S=ui.intSplit;
+  let first=done.length?ymAdd(done[done.length-1],1):ymAdd(cur,-1);if(first>cur)first=cur;first=ymAdd(first,-(S.extra||0));const L=[];for(let k=first;k<=cur&&L.length<24;k=ymAdd(k,1))L.push(k);return L}
+function intPanel(a,df){const S=ui.intSplit,h=intHist(a.id),Ms=intMonths(a.id),cur=Ms[Ms.length-1],prev=Ms.slice(0,-1);
+  const known=prev.reduce((t,k)=>t+num(S.v[k]),0),rest=r2(df-known),last=Object.keys(h).sort().pop(),hasThis=h[cur];
+  const row=(k,inner,note)=>`<div class="isr"><span class="m">${ymName(k)}${note?`<small>${note}</small>`:''}</span>${inner}</div>`;
+  return`<div class="intsplit"><div class="ish"><b>Split ${fmt(df,a.cur)} of interest by month</b><span class="muted small">${last?'Last recorded: '+ymName(last)+' · '+fmt(h[last],a.cur):'No interest recorded on this account yet'}</span></div>
+  <button class="link" data-act="intEarlier">+ Earlier month</button>
+  ${prev.map(k=>row(k,`<input id="is-${k}" type="text" inputmode="decimal" data-b="intSplit.v.${k}" value="${esc(S.v[k]||'')}" placeholder="0">`,h[k]?fmt(h[k],a.cur)+' already recorded':'')).join('')}
+  ${row(cur,`<b class="fig ${rest<0?'neg':''}" id="is-rest">${fmt(rest,a.cur)}</b>`,(hasThis?fmt(h[cur],a.cur)+' already recorded · ':'')+'whatever is left')}
+  <div class="isf"><label class="f">Into which fund<select id="is-f" data-b="intSplit.f">${fundOpts(S.f,'Choose…')}</select></label>
+  <div class="row-btns"><button class="btn pri" data-act="intAdd" data-id="${a.id}" ${rest<0?'disabled':''}>Add ${plural(prev.filter(k=>num(S.v[k])>0).length+(rest>0.004?1:0),'interest line')}</button><button class="btn" data-act="intClose">Cancel</button></div></div>
+  ${rest<0?`<p class="small neg">The earlier months add up to ${fmt(-rest,a.cur)} more than the difference.</p>`:''}</div>`}
+Object.assign(acts,{
+  intOpen(d){const a=acc(d.id);if(ui.intSplit&&ui.intSplit.id===d.id){ui.intSplit=null;return render()}ui.intSplit={id:d.id,v:{},extra:0,f:a&&a.intFund&&fund(a.intFund)?a.intFund:''};render();
+    setTimeout(()=>{const el=document.querySelector('.intsplit input');if(el)el.focus()},40)},
+  intClose(){ui.intSplit=null;render()},
+  intEarlier(){if(ui.intSplit){ui.intSplit.extra=(ui.intSplit.extra||0)+1;render()}},
+  intAdd(d){const a=acc(d.id),S=ui.intSplit,df=draftDiff(d.id,balances());if(!a||!S||!(df>=1))return;if(isSav(a.id)&&!fund(S.f))return toast('Choose the fund the interest goes into.');
+    const Ms=intMonths(a.id),cur=Ms[Ms.length-1],prev=Ms.slice(0,-1),known=prev.reduce((t,k)=>t+num(S.v[k]),0),rest=r2(df-known);if(rest<-0.004)return toast('The earlier months add up to more than the difference.');
+    const undo=snapDrafts(),dr=ensureDraft(d.id),ic=intCat(true);dr.lines=dr.lines.filter(l=>l.n||num(l.amt)>0);let n=0;
+    prev.forEach(k=>{const v=r2(num(S.v[k]));if(v>0){dr.lines.push({n:'Interest '+ymName(k),amt:v,k:'in',c:ic.id,f:S.f,d:ymEnd(k)});n++}});
+    if(rest>0.004){dr.lines.push({n:'Interest '+ymName(cur),amt:rest,k:'in',c:ic.id,f:S.f,d:ui.dd||today()});n++}
+    if(S.f&&a.intFund!==S.f){a.intFund=S.f;saveCfg()}ui.intSplit=null;saveDr();render();toastU(plural(n,'interest line')+' added to '+a.name+'. Post when ready.',undo)}});

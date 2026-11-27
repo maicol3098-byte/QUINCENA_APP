@@ -278,3 +278,14 @@ tr.grp.droptarget{outline:0;background:none!important} tr.grp.droptarget .grph{b
 .ledit[open]{flex:1;max-width:520px}
 .ledit .g2{margin:10px 0}
 @media(max-width:700px){.loan .lhead{grid-template-columns:1fr}.lrow{grid-template-columns:52px minmax(0,1fr) 92px}.lrow>:last-child{display:none}}
+
+/* interest split */
+.intsplit{margin-top:14px;background:var(--soft);border-radius:18px;padding:16px;display:grid;gap:8px;animation:pop .2s var(--ease)}
+.intsplit .ish{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline}
+.intsplit>.link{justify-self:start}
+.isr{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:12px;align-items:center;padding:6px 0;border-top:1px solid var(--rule)}
+.isr .m small{display:block;color:var(--muted);font-size:12px}
+.isr input{text-align:right}.isr b{text-align:right;padding-right:12px}
+.isf{display:flex;gap:12px;align-items:end;justify-content:space-between;flex-wrap:wrap;margin-top:6px}
+.isf label.f{min-width:200px}
+.intsplit input,.intsplit select{background:var(--paper)}
