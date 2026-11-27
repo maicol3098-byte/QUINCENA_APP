@@ -222,7 +222,7 @@ function animate(){document.querySelectorAll('[data-k]').forEach(el=>{const k=el
 function toast(m,u){ui.toast=m;ui.toastUndo=!!u;render();clearTimeout(toast.t);toast.t=setTimeout(()=>{ui.toast='';ui.toastUndo=false;render()},u?7000:3600)}
 const opt=(v,l,sel)=>`<option value="${esc(v)}"${String(v)===String(sel||'')?' selected':''}>${esc(l)}</option>`;
 const accOpts=(sel,f)=>C.accounts.filter(f||(()=>true)).map(a=>opt(a.id,a.name+(a.cur!==C.settings.base?' ('+a.cur+')':''),sel)).join('');
-const fundOpts=(sel,none)=>opt('',none,sel)+C.funds.map(f=>opt(f.id,f.name,sel)).join('');
+const fundOpts=(sel,none)=>opt('',none,sel)+C.funds.map(f=>opt(f.id,f.name,sel)).join('')+'<option value="__newfund">+ New fund…</option>';
 function catOpts(sel,kinds){return opt('','Choose…',sel)+kinds.map(k=>{const L=C.cats.filter(c=>c.kind===k);return L.length?`<optgroup label="${k==='bill'?'Bills':k==='income'?'Income':'Spending'}">${L.map(c=>opt(c.id,c.name,sel)).join('')}</optgroup>`:''}).join('')}
 const sec=(title,aside,body,cls)=>`<section class="sec ${cls||''}"><header class="sh"><h2>${title}</h2>${aside||''}</header>${body}</section>`;
 
@@ -553,7 +553,7 @@ function groupHead(id,g,gi,idx){const a=acc(id),L=(D.cards[id]||{}).lines||[],to
   const src=acc(g.from),p=`${id}.groups.${gi}`,byFund=!!(g.f&&src&&src.savings),fb=fundBals(),sav=C.accounts.filter(x=>!isCard(x)&&x.savings);
   const pay=isCard(a)?`<label class="gf">Pay from<select id="dg-${id}-${gi}-pay" data-gpay="${id}|${gi}"><option value="">Not paying yet</option>
       <optgroup label="Accounts">${C.accounts.filter(x=>!isCard(x)&&!x.savings).map(x=>opt(x.id,x.name,byFund?'':g.from)).join('')}</optgroup>
-      ${C.funds.length&&sav.length?`<optgroup label="Funds">${C.funds.map(f=>opt('fund:'+f.id,f.name+' ('+fmt(fb[f.id]||0)+')',byFund?'fund:'+g.f:'')).join('')}</optgroup>`:''}</select></label>
+      ${C.funds.length&&sav.length?`<optgroup label="Funds">${C.funds.map(f=>opt('fund:'+f.id,f.name+' ('+fmt(fb[f.id]||0)+')',byFund?'fund:'+g.f:'')).join('')}<option value="__newfund">+ New fund…</option></optgroup>`:''}</select></label>
       ${byFund?`<label class="gf">held in<select id="dg-${id}-${gi}-from" data-dr="${p}.from">${sav.map(x=>opt(x.id,x.name,g.from)).join('')}</select></label>`:''}`
     :`<label class="gf">Covered by fund<select id="dg-${id}-${gi}-f" data-dr="${p}.f">${fundOpts(g.f,'No fund')}</select></label>`;
   const note=isCard(a)&&src&&tot<0?`<span class="gnote">Posting also records a ${show} payment from ${byFund?'the '+esc((fund(g.f)||{}).name||'')+' fund, out of '+esc(src.name):esc(src.name)}${byFund&&(fb[g.f]||0)<-tot*fxOf(a.cur)?' · the fund has less than that':''}</span>`:'';
@@ -829,3 +829,24 @@ document.addEventListener('keydown',e=>{const tg=e.target,typing=/INPUT|SELECT|T
   if(e.key==='n'&&me&&!typing&&!e.metaKey&&!e.ctrlKey&&!ui.edit){e.preventDefault();setDesk(true,true)}
   if(e.key==='Enter'&&tg.tagName==='INPUT'){const id=tg.id||'';if(id.startsWith('dl-')){const m=id.match(/^dl-(.+)-(\d+)-[a-z]$/);if(m){tg.dispatchEvent(new Event('change',{bubbles:true}));acts.addLine({id:m[1]})}}else if(id.startsWith('pw-'))acts.changePass();else if(id.startsWith('qa-'))acts.addTx();else if(id.startsWith('edit-'))acts.saveEdit()}});
 boot();
+
+/* ---------- create a fund straight from any fund picker ---------- */
+document.addEventListener('focusin',e=>{const el=e.target;if(el.tagName==='SELECT')el.dataset.prev=el.value},true);
+let nfBox=null;
+function closeNewFund(){if(nfBox){nfBox.remove();nfBox=null}}
+function newFundFrom(sel){const prev=sel.dataset.prev||'';sel.value=prev;const selId=sel.id,ds=Object.assign({},sel.dataset);closeNewFund();
+  nfBox=document.createElement('div');nfBox.className='newfund';nfBox.innerHTML='<input type="text" placeholder="Fund name, e.g. Prestamo-Lindsay" aria-label="New fund name"><span>Enter to create · Esc to cancel</span>';
+  document.body.appendChild(nfBox);const b=sel.getBoundingClientRect();nfBox.style.left=Math.round(Math.min(b.left,innerWidth-300))+'px';nfBox.style.top=Math.round(b.bottom+6)+'px';
+  const inp=nfBox.querySelector('input');inp.focus();
+  inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.key==='Escape'){ev.preventDefault();closeNewFund()}
+    else if(ev.key==='Enter'){ev.preventDefault();const name=inp.value.trim();if(!name)return;
+      const ex=C.funds.find(f=>f.name.toLowerCase()===name.toLowerCase());let f=ex;
+      if(!f){f={id:uid(),name,goal:'',open:0,monthly:''};C.funds.push(f);saveCfg();const y=clone(f);record('New fund '+name,()=>{C.funds=C.funds.filter(x=>x.id!==y.id);saveCfg()},()=>{C.funds.push(clone(y));saveCfg()})}
+      closeNewFund();render();
+      if(ds.dr){const id=ds.dr.split('.')[0];ensureDraft(id);setPath(D.cards,ds.dr,f.id);saveDr();render()}
+      else if(ds.b){setPath(ui,ds.b,f.id);render()}
+      else if(ds.cfg){setPath(C,ds.cfg,f.id);saveCfg();render()}
+      else{const el=document.getElementById(selId);if(el){el.value=[...el.options].some(o=>o.value===f.id)?f.id:'fund:'+f.id;el.dispatchEvent(new Event('change',{bubbles:true}))}}
+      toast((ex?'Using the existing fund ':'Created the fund ')+f.name,true)}});
+  inp.addEventListener('blur',()=>setTimeout(()=>{if(nfBox&&!nfBox.contains(document.activeElement))closeNewFund()},150))}
+['input','change'].forEach(t=>document.addEventListener(t,e=>{const el=e.target;if(el.tagName==='SELECT'&&el.value==='__newfund'){e.stopImmediatePropagation();if(!nfBox)newFundFrom(el)}},true));
