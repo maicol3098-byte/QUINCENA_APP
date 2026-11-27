@@ -30,8 +30,12 @@ const dayDiff=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
 const nice=s=>pd(s).toLocaleDateString('en-US',{month:'short',day:'numeric'});
 function monthOf(s){const d=pd(s);return{start:iso(new Date(d.getFullYear(),d.getMonth(),1)),end:iso(new Date(d.getFullYear(),d.getMonth()+1,0))}}
 function paydays(){return(C.settings.paydays||[]).map(Number).filter(x=>x>=1&&x<=31)}
+/* a payday can move: 'exact' keeps the day, 'weekend' moves a Saturday/Sunday back to Friday,
+   'friday' uses the last Friday on or before the day */
+function payDate(y,m,p){const dim=new Date(y,m+1,0).getDate(),d=new Date(y,m,Math.min(p,dim)),r=((C.settings.payRules||{})[p])||'exact',w=d.getDay();
+  if(r==='weekend'&&(w===6||w===0))d.setDate(d.getDate()-(w===6?1:2));else if(r==='friday')d.setDate(d.getDate()-((w-5+7)%7));return iso(d)}
 function periodOf(s){const P=paydays();if(!P.length){const m=monthOf(s);return{start:m.start,end:m.end,next:addDays(m.end,1)}}
-  const d=pd(s),st=[];for(let k=-1;k<=1;k++){const y=d.getFullYear(),m=d.getMonth()+k,dim=new Date(y,m+1,0).getDate();P.forEach(p=>st.push(iso(new Date(y,m,Math.min(p,dim)))))}
+  const d=pd(s),st=[];for(let k=-1;k<=1;k++){const y=d.getFullYear(),m=d.getMonth()+k,dim=new Date(y,m+1,0).getDate();P.forEach(p=>st.push(payDate(y,m,p)))}
   const u=[...new Set(st)].sort();let i=0;for(let j=0;j<u.length;j++)if(u[j]<=s)i=j;
   return{start:u[i],end:addDays(u[i+1],-1),next:u[i+1]}}
 function nextDay(dom,from){dom=+dom;if(!dom)return null;const d=pd(from);for(let k=0;k<2;k++){const y=d.getFullYear(),m=d.getMonth()+k,dim=new Date(y,m+1,0).getDate(),c=iso(new Date(y,m,Math.min(dom,dim)));if(c>=from)return c}return null}
@@ -446,7 +450,7 @@ function setup(){const inp=(path,v,n,w)=>`<input id="s-${path.replace(/\./g,'-')
   ${C.funds.map((f,i)=>isLoan(f)?'':`<tr><td>${inp('funds.'+i+'.name',f.name)}</td><td>${inp('funds.'+i+'.goal',f.goal,1,100)}</td><td>${inp('funds.'+i+'.open',f.open,1,100)}</td><td>${inp('funds.'+i+'.monthly',f.monthly,1,90)}</td><td class="r">${del('funds',i)}</td></tr>`).join('')}</table></div>${loanList().length?'<p class="muted small">Loans are managed in the <button class="link" data-act="go" data-v="loans">Loans</button> tab.</p>':''}`)}
   ${sec('Preferences','',`<div class="form"><div class="g2"><label class="f">Main currency<select id="s-base" data-cfg="settings.base">${['CRC','USD','EUR','MXN','COP','GBP'].map(c=>opt(c,c,C.settings.base)).join('')}</select></label>
   <label class="f">Exchange rate (main currency per 1 USD)${inp('settings.fx',C.settings.fx,1)}</label></div>
-  <div class="g2"><label class="f">Paydays (days of the month, comma separated)<input id="s-pd" type="text" data-cfg="settings.paydays" data-list="1" value="${esc((C.settings.paydays||[]).join(', '))}"></label>
+  <div class="g2"><label class="f">Paydays (days of the month, comma separated)<input id="s-pd" type="text" data-cfg="settings.paydays" data-list="1" value="${esc((C.settings.paydays||[]).join(', '))}"></label>${paydays().map(p=>`<label class="f">Payday on the ${p}${ordSuf(p)}<select id="s-pr-${p}" data-cfg="settings.payRules.${p}">${[['exact','That day'],['weekend','Friday before, if a weekend'],['friday','Last Friday on or before']].map(o=>opt(o[0],o[1],(C.settings.payRules||{})[p]||'exact')).join('')}</select><small class="muted">Next: ${nice(nextPayday(p))}</small></label>`).join('')}
   <label class="f">No-spend days goal per month${inp('settings.noSpend',C.settings.noSpend,1)}</label></div>
   <label class="f">Tracking since (Home will not go back further than this)<input id="s-start" type="date" data-cfg="settings.start" max="${today()}" value="${esc(startDate())}"></label>
   <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><button class="btn" data-act="fxFetch">Use today's reference rate</button><label class="check" style="margin:0"><input id="s-fxauto" type="checkbox" data-cfg="settings.fxAuto" ${C.settings.fxAuto?'checked':''}><span>Update it automatically each day</span></label><span class="muted small">${C.settings.fxDate?'Last fetched '+nice(C.settings.fxDate)+'. ':''}Central bank sell rate for the dollar, in colones.</span></div></div>`)}</div>${importSec()}${accountSec()}${usersSec()}${backupSec()}`}
@@ -1048,3 +1052,5 @@ Object.assign(acts,{
   async planPaid(d){const p=plan(d.id),a=p&&acc(p.acc);if(!a)return toast('Choose the account in Edit first.');const i=planInfo(p);
     const x=buildTx(Object.assign(lineForm(a.id,{n:planLineName(p,i),amt:i.amt,k:'out',c:p.cat||'',f:p.fund||'',d:today()<i.due?today():i.due})));if(typeof x==='string')return toast(p.name+': '+x+' Set it in Edit.');x.plan=p.id;x.id=uid();
     if(!await putTx(x))return;const y=clone(x);record('Paid '+p.name,()=>delTx(y.id),()=>putTx(clone(y)));render();toast(planLineName(p,i)+' recorded on '+a.name,true)}});
+
+function nextPayday(p){const t=today(),d=pd(t);for(let k=0;k<3;k++){const x=payDate(d.getFullYear(),d.getMonth()+k,p);if(x>=t)return x}return t}
