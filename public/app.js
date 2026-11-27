@@ -424,6 +424,7 @@ function movements(s){const f=ui.filter;const L=shownTx();
 
 function funds(s){return`<div class="strip"><div class="cell"><div class="l">In funds</div><div class="v">${N('fd-t',s.fundsReal)}</div><div class="s">What you have promised to goals</div></div><div class="cell"><div class="l">In savings accounts</div><div class="v">${N('fd-s',s.saved)}</div><div class="s">What the bank actually holds</div></div>${s.lentOut||loanList().length?`<div class="cell"><div class="l">Owed to you</div><div class="v">${N('fd-o',s.lentOut)}</div><div class="s"><button class="link" data-act="go" data-v="loans">See loans</button></div></div>`:''}
   <div class="cell"><div class="l">Difference</div><div class="v ${Math.abs(s.drift)<1?'':'neg'}">${N('fd-d',Math.abs(s.drift))}</div><div class="s">${Math.abs(s.drift)<1?'They match':s.drift>0?'Missing from savings':'Not assigned to a fund'}</div></div></div>
+  ${fxSec()}
   ${interestSec()}
   ${sec('Funds','<span class="aside">a fund grows when you transfer into savings and shrinks when you pay from savings</span>',goalFunds().map(f=>{const v=s.fb[f.id],g=+f.goal||0,pct=g>0?Math.max(0,Math.min(100,v/g*100)):0,left=g-v,mo=+f.monthly>0&&left>0?Math.ceil(left/f.monthly):null;
     return`<div class="brow"><span class="n">${esc(f.name)} ${v<0?'<span class="tag warn">lent out</span>':g&&v>=g?'<span class="tag ok">reached</span>':''}</span><div>${g?`<div class="bar"><i data-k="fb-${f.id}" data-w="${pct.toFixed(1)}"></i></div>`:''}<div class="m" style="margin-top:4px">${g?`${Math.round(pct)}% of ${fmt(g)}${left>0?' · '+fmt(left)+' to go':''}${mo?' · about '+mo+' month'+(mo>1?'s':'')+' at '+fmt(+f.monthly)+'/mo':''}`:(v<0?'money owed back to you':'no goal set')}</div></div><span class="a"><b class="${v<0?'neg':''}" style="font-size:14px">${fmt(v)}</b></span></div>`}).join('')||'<p class="muted">Add funds in Setup.</p>')}`}
@@ -437,6 +438,7 @@ function setup(){const inp=(path,v,n,w)=>`<input id="s-${path.replace(/\./g,'-')
   ${C.accounts.map((a,i)=>`<tr><td>${inp('accounts.'+i+'.name',a.name)}</td><td><select id="s-ak-${i}" data-cfg="accounts.${i}.kind">${['bank','cash','certificate','card'].map(k=>opt(k,k==='card'?'Credit card':k[0].toUpperCase()+k.slice(1),a.kind)).join('')}</select></td>
   <td><select id="s-ac-${i}" data-cfg="accounts.${i}.cur">${[...new Set([C.settings.base,'USD','CRC',a.cur])].map(c=>opt(c,c,a.cur)).join('')}</select></td><td>${inp('accounts.'+i+'.open',a.open,1,130)}</td>
   <td>${isCard(a)?'':`<input id="s-as-${i}" type="checkbox" data-cfg="accounts.${i}.savings" ${a.savings?'checked':''} aria-label="Holds fund money">`}</td><td>${isCard(a)?'':`<input id="s-ai-${i}" type="checkbox" data-cfg="accounts.${i}.interest" ${a.interest?'checked':''} aria-label="Earns interest">`}</td><td>${isCard(a)?inp('accounts.'+i+'.cut',a.cut,1,56):''}</td><td>${isCard(a)?inp('accounts.'+i+'.pay',a.pay,1,56):''}</td><td class="r">${del('accounts',i)}</td></tr>`).join('')}</table></div>
+  ${ui.curConv?curConvPanel():''}
   <p class="muted small">Cut day is when the statement closes. Pay day is the bank's due date. Both are days of the month and only drive reminders.</p>`)+
   `<div class="grid2">${catTable('expense','Spending categories','Monthly budget')}${catTable('bill','Bills and subscriptions','Monthly amount',1)}${catTable('income','Income','Expected per month')}
   ${sec('Funds',addB('funds'),`<div class="scroll"><table style="min-width:480px"><tr><th>Name</th><th>Goal</th><th>Starting amount</th><th>Monthly plan</th><th></th></tr>
@@ -936,3 +938,50 @@ Object.assign(acts,{
     prev.forEach(k=>{const v=r2(num(S.v[k]));if(v>0){dr.lines.push({n:'Interest '+ymName(k),amt:v,k:'in',c:ic.id,f:S.f,d:ymEnd(k)});n++}});
     if(rest>0.004){dr.lines.push({n:'Interest '+ymName(cur),amt:rest,k:'in',c:ic.id,f:S.f,d:ui.dd||today()});n++}
     if(S.f&&a.intFund!==S.f){a.intFund=S.f;saveCfg()}ui.intSplit=null;saveDr();render();toastU(plural(n,'interest line')+' added to '+a.name+'. Post when ready.',undo)}});
+
+/* ---------- change an account's currency without breaking history ----------
+   Every movement keeps its colón (base) value and its fund effect is frozen, so
+   funds do not move. Amounts on the account are rescaled so its balance becomes
+   what the bank shows in the new currency. */
+const txOnAcc=id=>T.filter(x=>x.a===id||x.to===id);
+function curConvPanel(){const k=ui.curConv,a=C.accounts[k.i];if(!a)return'';const old=balances()[a.id],nb=num(k.bal),rate=nb>0&&Math.abs(old)>0.5?old/nb:null,toBaseCur=k.to===C.settings.base;
+  return`<div class="intsplit" style="margin-top:12px"><div class="ish"><b>Change ${esc(a.name)} from ${a.cur} to ${k.to}</b><span class="muted small">${txOnAcc(a.id).length} movements on this account</span></div>
+  <p class="small" style="margin:0">Moneta has <b>${fmt(old,a.cur)}</b> here. Type what the bank shows in ${k.to}. Each past movement keeps its ${C.settings.base} value, so your funds stay exactly the same; only this account's amounts are rescaled.</p>
+  <div class="isr"><span class="m">Balance at the bank in ${k.to}</span><input id="cc-bal" type="text" inputmode="decimal" data-b="curConv.bal" value="${esc(k.bal||'')}" placeholder="0.00"></div>
+  ${rate?`<p class="small muted" style="margin:0">That is about <b>${symOf(a.cur)}${fmtN(rate>=1?rate:1/rate,'USD')}</b> per ${rate>=1?symOf(k.to)+'1':symOf(a.cur)+'1'} on average${!toBaseCur?` · today's rate is ${symOf(C.settings.base)}${fmtN(+C.settings.fx,'USD')}, so it is worth ${fmt(nb*fxOf(k.to))} today`:''}.</p>`:''}
+  <div class="row-btns"><button class="btn pri" data-act="curConvGo" ${nb>0?'':'disabled'}>Change to ${k.to}</button><button class="btn" data-act="curConvClose">Cancel</button></div></div>`}
+['input','change'].forEach(t=>document.addEventListener(t,e=>{const el=e.target;const m=/^s-ac-(\d+)$/.exec(el.id||'');if(!m)return;const i=+m[1],a=C.accounts[i];if(!a||el.value===a.cur)return;
+  if(txOnAcc(a.id).length||Math.abs(+a.open||0)>0.004){e.stopImmediatePropagation();const to=el.value;el.value=a.cur;if(t==='change'||!ui.curConv){ui.curConv={i,to,bal:''};render();setTimeout(()=>{const x=$('cc-bal');if(x)x.focus()},40)}}},true));
+Object.assign(acts,{
+  curConvClose(){ui.curConv=null;render()},
+  async curConvGo(){const k=ui.curConv,a=C.accounts[k.i];if(!a||ui.busy)return;const id=a.id,nb=r2(num(k.bal)),old=balances()[id];if(!(nb>0))return toast('Type the balance at the bank.');
+    const f=Math.abs(old)>0.5?nb/old:fxOf(a.cur)/fxOf(k.to),fb0=JSON.stringify(fundBals()),before=txOnAcc(id).map(clone),aBefore=clone(a),dBefore=clone(D);
+    const changed=[];for(const x0 of before){const x=clone(x0),fd=fundDelta(x0);
+      if(x.t==='transfer'){if(x.a===id){const R=x.toAmt!=null?x.toAmt:x.amt;x.amt=r2(x.amt*f);x.toAmt=R}else if(x.to===id){x.toAmt=r2((x.toAmt!=null?x.toAmt:x.amt)*f)}}
+      else if(x.a===id)x.amt=r2(x.amt*f);
+      if(x.fd==null&&fd)x.fd=fd;changed.push(x)}
+    ui.busy=true;render();let ok=true;try{for(const x of changed)if(!await putTx(x)){ok=false;break}}finally{ui.busy=false}
+    if(!ok){for(const x of before)await putTx(clone(x));return toast('Could not change the currency. Nothing was changed.')}
+    if(a.openBase==null)a.openBase=r2((+a.open||0)*fxOf(a.cur));a.cur=k.to;a.open=r2((+a.open||0)*f);const now=balances()[id];a.open=r2(a.open+nb-now);
+    const dr=D.cards[id];if(dr){(dr.lines||[]).forEach(l=>{if(num(l.amt))l.amt=r2(num(l.amt)*f);delete l.amtf});if(dr.target!==''&&dr.target!=null)dr.target=r2(num(dr.target)*f);saveDr()}
+    saveCfg();ui.curConv=null;const fundsSame=JSON.stringify(fundBals())===fb0,aAfter=clone(a),after=changed.map(clone),dAfter=clone(D);
+    record(a.name+' to '+k.to,async()=>{for(const x of before)await putTx(clone(x));Object.assign(a,aBefore);if(aAfter.openBase!=null&&aBefore.openBase==null)delete a.openBase;D=clone(dBefore);saveDr();saveCfg()},async()=>{for(const x of after)await putTx(clone(x));Object.assign(a,aAfter);D=clone(dAfter);saveDr();saveCfg()});
+    render();toast(a.name+' is now in '+k.to+': '+fmt(balances()[id],k.to)+(fundsSame?'. Funds unchanged.':'. Check your funds.'),true)}});
+
+/* ---------- exchange-rate gains and losses on foreign-currency savings ----------
+   Funds are kept in the main currency. When the rate moves, a dollar savings
+   account is worth more or less in colones and funds no longer match. This finds
+   that difference and lets you put it in a fund with one press. */
+function fxBook(a){let b=a.openBase!=null?+a.openBase:r2((+a.open||0)*fxOf(a.cur));
+  T.forEach(x=>{if(x.fx&&x.a===a.id){b+=x.fd||0;return}if(x.t==='expense'&&x.a===a.id)b-=x.base;else if((x.t==='income'||x.t==='adjust')&&x.a===a.id)b+=x.base;
+    else if(x.t==='transfer'){if(x.a===a.id)b-=x.base;if(x.to===a.id)b+=x.base}});return r2(b)}
+function fxRows(){const bal=balances();return C.accounts.filter(a=>isSav(a.id)&&a.cur!==C.settings.base).map(a=>{const worth=r2(bal[a.id]*fxOf(a.cur)),book=fxBook(a);return{a,bal:bal[a.id],worth,book,diff:r2(worth-book)}})}
+function fxSec(){const R=fxRows();if(!R.length)return'';const sav=goalFunds();
+  return sec('Exchange rate',`<span class="aside">${symOf(C.settings.base)}${fmtN(+C.settings.fx,'USD')} per ${symOf('USD')}1${C.settings.fxDate?' · '+nice(C.settings.fxDate):''}${C.settings.fxAuto?'':' · <button class="link" data-act="go" data-v="setup">turn on daily rate</button>'}</span>`,R.map(r=>{const id=r.a.id,f=(ui.fxf||{})[id]||r.a.fxFund||(sav.find(x=>/multi|dolar|dólar|usd/i.test(x.name))||{}).id||'';
+    return`<div class="fxrow"><div><b>${esc(r.a.name)}</b><div class="m muted small">${fmt(r.bal,r.a.cur)} is worth ${fmt(r.worth)} today · your funds count ${fmt(r.book)}</div></div>
+    <b class="fig ${Math.abs(r.diff)<1?'muted':r.diff<0?'neg':'pos'}">${Math.abs(r.diff)<1?'No change':(r.diff>0?'+':'')+fmt(r.diff)}</b>
+    ${Math.abs(r.diff)>=1?`<div class="row-btns"><select id="fxf-${id}" data-b="fxf.${id}" aria-label="Fund for the difference">${opt('','Choose fund…',f)}${sav.map(x=>opt(x.id,x.name,f)).join('')}</select><button class="btn sm" data-act="fxBook" data-id="${id}">Record ${r.diff>0?'gain':'loss'} in fund</button></div>`:''}</div>`}).join('')+'<p class="muted small" style="margin:8px 0 0">A gain or loss here is the rate moving, not money in or out. Recording it in a fund keeps your funds equal to your savings.</p>')}
+Object.assign(acts,{
+  async fxBook(d){const r=fxRows().find(r=>r.a.id===d.id);if(!r||Math.abs(r.diff)<1)return;const fid=((ui.fxf||{})[d.id])||r.a.fxFund||(goalFunds().find(x=>/multi|dolar|dólar|usd/i.test(x.name))||{}).id;if(!fund(fid))return toast('Choose the fund that takes the difference.');
+    const x={id:uid(),t:'adjust',d:today(),a:r.a.id,amt:0,base:0,fd:r.diff,f:fid,fx:1,n:'Exchange rate '+(r.diff>0?'gain':'loss')+' at '+symOf(C.settings.base)+fmtN(+C.settings.fx,'USD')};
+    if(!await putTx(x))return;if(r.a.fxFund!==fid){r.a.fxFund=fid;saveCfg()}const y=clone(x);record('Exchange rate '+(r.diff>0?'gain':'loss'),()=>delTx(y.id),()=>putTx(clone(y)));render();toast(fmt(r.diff)+' recorded in '+fund(fid).name,true)}});

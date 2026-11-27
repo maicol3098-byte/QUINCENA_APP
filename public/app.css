@@ -289,3 +289,7 @@ tr.grp.droptarget{outline:0;background:none!important} tr.grp.droptarget .grph{b
 .isf{display:flex;gap:12px;align-items:end;justify-content:space-between;flex-wrap:wrap;margin-top:6px}
 .isf label.f{min-width:200px}
 .intsplit input,.intsplit select{background:var(--paper)}
+
+.fxrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center;padding:10px 0;border-top:1px solid var(--rule)}
+.fxrow:first-of-type{border-top:0}.fxrow .row-btns{grid-column:1/-1;justify-content:flex-end}
+.fxrow select{max-width:220px}
