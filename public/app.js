@@ -810,8 +810,12 @@ const acts={
     const x={t:'transfer',d:ui.dd||today(),a:from.id,to:a.id,n:'Card payment'};if(from.cur===a.cur)x.amt=r2(amt);else{x.toAmt=r2(amt);x.amt=r2(amt*fxOf(a.cur)/fxOf(from.cur))}x.base=toBase(x.amt,from.id);if(isSav(from.id)){if(!fund(p.f))return toast('Choose which fund pays this card.');x.f=p.f}
     if(await putTx(x)){delete ui.pay[d.id];if(a.payFrom!==from.id){a.payFrom=from.id;saveCfg()}const dr=D.cards[d.id];if(dr&&dr.target!==''&&dr.target!=null){const left=r2(num(dr.target)-amt);dr.target=left>=1?left:'';saveDr()}render();toast('Payment recorded for '+a.name)}},
   async moveSavings(){if(ui.busy)return;const v=savePlan(stats());if(!(v.tot>0))return toast('Nothing to move.');if(v.after<-0.5)return toast(v.from.name+' does not have enough for that.');
-    ui.busy=true;render();let n=0;try{for(const f of v.planned){const b=r2(num(v.val(f)));if(!(b>0))continue;const x={t:'transfer',d:today(),a:v.from.id,to:v.to.id,f:f.id,amt:r2(b/fxOf(v.from.cur)),base:b,n:'Savings: '+f.name};if(v.from.cur!==v.to.cur)x.toAmt=r2(b/fxOf(v.to.cur));if(!await putTx(x))break;n++}}finally{ui.busy=false;ui.plan={};render()}
-    toast(n+' transfer'+(n===1?'':'s')+' into '+v.to.name+' recorded')},
+    const dB=clone(D),X=[];ui.busy=true;render();let n=0,out=0,inn=0;try{for(const f of v.planned){const b=r2(num(v.val(f)));if(!(b>0))continue;const x={id:uid(),t:'transfer',d:today(),a:v.from.id,to:v.to.id,f:f.id,amt:r2(b/fxOf(v.from.cur)),base:b,n:'Savings: '+f.name};if(v.from.cur!==v.to.cur)x.toAmt=r2(b/fxOf(v.to.cur));if(!await putTx(x))break;X.push(x);out+=x.amt;inn+=x.toAmt!=null?x.toAmt:x.amt;n++}}finally{ui.busy=false;ui.plan={};render()}
+    /* the bank balances typed in Drafts were read before this transfer: move them by the same amount so both accounts still match */
+    const adj=(id,d)=>{const c=D.cards[id];if(c&&c.target!==''&&c.target!=null&&isFinite(num(c.target))){c.target=r2(num(c.target)+d);delete c.targetf;return true}return false};
+    const moved=[adj(v.from.id,-out)&&v.from.name,adj(v.to.id,inn)&&v.to.name].filter(Boolean);if(moved.length)saveDr();
+    const dA=clone(D),XX=X.map(clone);if(n)record('Move to savings',async()=>{for(const x of XX)await delTx(x.id);D=clone(dB);saveDr()},async()=>{for(const x of XX)await putTx(clone(x));D=clone(dA);saveDr()});render();
+    toast(n+' transfer'+(n===1?'':'s')+' into '+v.to.name+' recorded'+(moved.length?'. Bank balance updated on '+moved.join(' and '):''),!!n)},
   goDraft(d){clearSel();ui.openAcc=d.id;ui.openAt=Date.now();acts.go({v:'drafts'})},
   pickAcc(d){if(ui.openAcc===d.id)return;clearSel();ui.openAcc=d.id;ui.openAt=Date.now();ui.confirm='';render()},
   payBill(d){const c=cat(d.id);ui.qa=Object.assign(blank(),{t:'expense',c:c.id,amt:String(+c.budget||''),a:ui.qa.a,d:ui.lastDate||lastUsedDate(),n:c.name});setDesk(true,true)},
