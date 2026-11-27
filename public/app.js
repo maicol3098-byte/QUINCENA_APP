@@ -998,8 +998,9 @@ function planInfo(p,t){t=t||today();const L=planTx(p),paid=(+p.paid0||0)+L.lengt
   found=thisM0.length?null:T.find(x=>!x.plan&&x.d>=m.start&&x.d<=m.end&&x.a===p.acc&&(x.t==='expense'||x.t==='transfer')&&Math.abs(x.amt-(+p.amt||0))<1),thisM=found?[found]:thisM0,
   dim=pd(m.end).getDate(),due=iso(new Date(pd(t).getFullYear(),pd(t).getMonth(),Math.min(+p.day||1,dim))),drafted=Object.entries(D.cards).some(([id,c])=>(c.lines||[]).some(l=>l.plan===p.id)),
   done=total>0&&paid>=total,left=total>0?Math.max(0,total-paid):null,amt=+p.amt||0;
-  const st=done?'done':thisM.length?'paid':drafted?'drafted':t>due?'late':dayDiff(t,due)<=4?'soon':'later';
-  return{L,paid,total,left,done,due,thisM,found,drafted,st,amt,leftAmt:left!=null?r2(left*amt):null,next:paid+1}}
+  const notYet=p.start&&p.start>t.slice(0,7),due2=notYet?iso(new Date(+p.start.slice(0,4),+p.start.slice(5,7)-1,Math.min(+p.day||1,new Date(+p.start.slice(0,4),+p.start.slice(5,7),0).getDate()))):due;
+  const st=done?'done':notYet?(drafted?'drafted':'later'):thisM.length?'paid':drafted?'drafted':t>due?'late':dayDiff(t,due)<=4?'soon':'later';
+  return{L,paid,total,left,done,due:due2,thisM,found,drafted,st,amt,leftAmt:left!=null?r2(left*amt):null,next:paid+1}}
 function planFlags(t){const F=[];C.plans.forEach(p=>{const i=planInfo(p,t);if(i.st==='late')F.push({lv:'bad',tag:'Late',html:`<b>${esc(p.name)}</b> was due ${nice(i.due)}: ${fmt(i.amt,curOf(p.acc))}`});
   else if(i.st==='soon')F.push({lv:'warn',tag:'Due',html:`<b>${esc(p.name)}</b> ${i.total?`(${i.next}/${i.total}) `:''}is due ${when(i.due)}: ${fmt(i.amt,curOf(p.acc))}`})});return F}
 function planLineName(p,i){return p.name+(i.total?' ('+i.next+'/'+i.total+')':'')}
@@ -1021,6 +1022,7 @@ function planForm(p,idx){const pre=idx==null?'planNew':'plans.'+idx,bind=k=>idx=
   <label class="f">Due day of the month<input id="${id('day')}" type="text" inputmode="numeric" ${bind('day')} value="${v('day')}" placeholder="15"></label></div>
   <div class="g2"><label class="f">Total payments (empty if ongoing)<input id="${id('total')}" type="text" inputmode="numeric" ${bind('total')} value="${v('total')}" placeholder="12"></label>
   <label class="f">Already paid before Moneta<input id="${id('paid0')}" type="text" inputmode="numeric" ${bind('paid0')} value="${v('paid0')}" placeholder="0"></label></div>
+  <div class="g2"><label class="f">First payment month (optional)<input id="${id('start')}" type="month" ${bind('start')} value="${v('start')}"></label><span></span></div>
   <div class="row-btns">${idx==null?`<button class="btn pri" data-act="planCreate">Add payment</button><button class="btn" data-act="planNewT">Cancel</button>`:`<button class="btn sm danger" data-act="planDel" data-id="${p.id}">${ui.confirm==='plan'+p.id?'Confirm delete':'Delete'}</button>`}</div></div>`}
 function plans(s){const P=C.plans.slice().sort((a,b)=>(+a.day||32)-(+b.day||32)),act=P.filter(p=>!planInfo(p,s.t).done),fin=P.filter(p=>planInfo(p,s.t).done);
   const tot=act.reduce((t,p)=>t+(+p.amt||0)*fxOf(curOf(p.acc)),0),todo=act.filter(p=>{const st=planInfo(p,s.t).st;return st!=='paid'}).reduce((t,p)=>t+(+p.amt||0)*fxOf(curOf(p.acc)),0),
@@ -1037,7 +1039,7 @@ Object.assign(acts,{
   planNewT(){ui.planNew=ui.planNew?null:{name:'',amt:'',acc:'',fund:'',cat:'',day:'',total:'',paid0:''};render();setTimeout(()=>{const e=$('pf-new-name');if(e)e.focus()},30)},
   planEditT(d){ui.planEdit=ui.planEdit===d.id?'':d.id;render()},
   planCreate(){const n=ui.planNew;if(!(n.name||'').trim())return toast('Give it a name.');if(!acc(n.acc))return toast('Choose the account it is charged to.');const amt=r2(num(n.amt));if(!(amt>0))return toast('Type the monthly amount.');
-    const p={id:uid(),name:n.name.trim(),amt,acc:n.acc,fund:n.fund||'',cat:n.cat||'',day:+n.day||'',total:+n.total||'',paid0:+n.paid0||0};C.plans.push(p);saveCfg();ui.planNew=null;const y=clone(p);
+    const p={id:uid(),name:n.name.trim(),amt,acc:n.acc,fund:n.fund||'',cat:n.cat||'',day:+n.day||'',total:+n.total||'',paid0:+n.paid0||0,start:n.start||''};C.plans.push(p);saveCfg();ui.planNew=null;const y=clone(p);
     record('New payment '+p.name,()=>{C.plans=C.plans.filter(x=>x.id!==y.id);saveCfg()},()=>{C.plans.push(clone(y));saveCfg()});render();toast(p.name+' added',true)},
   planDel(d){const p=plan(d.id);if(!p)return;if(ui.confirm!=='plan'+p.id){ui.confirm='plan'+p.id;return render()}ui.confirm='';const i=C.plans.indexOf(p),y=clone(p);C.plans.splice(i,1);saveCfg();ui.planEdit='';
     record('Delete '+p.name,()=>{C.plans.splice(i,0,clone(y));saveCfg()},()=>{C.plans=C.plans.filter(x=>x.id!==y.id);saveCfg()});render();toast(p.name+' deleted. Its past movements stay.',true)},
