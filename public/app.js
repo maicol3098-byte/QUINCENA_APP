@@ -4,7 +4,8 @@ let C=norm({}), D={cards:{}}, T=[], loaded=false, stale=false;
 const ui={view:'home',mode:'period',off:0,desk:false,qa:blank(),edit:null,filter:{q:'',a:'',c:'',from:'',to:''},bank:{},pay:{},paste:{},pasteOpen:'',sel:{kind:'',acc:'',keys:[]},selAnchor:null,clip:null,undo:null,freshSet:null,flash:null,openAcc:'',openAt:0,dd:'',plan:{},sv:{from:'',to:''},busy:false,auth:{mode:'in',email:'',name:'',pass:'',remember:true,err:'',first:false,signup:false,busy:false},pw:{cur:'',next:''},nu:{email:'',name:'',pass:'',role:'user'},users:null,signupOpen:false,reset:{},restoreText:'',confirm:'',recent:[],fresh:null,toast:''};
 function blank(){return{t:'expense',amt:'',a:'',to:'',toAmt:'',c:'',f:'',ff:'',d:'',n:''}}
 function norm(c){c=c||{};c.settings=Object.assign({base:'CRC',fx:500,paydays:[15,30],noSpend:0},c.settings||{});
-  ['accounts','cats','funds'].forEach(k=>{if(!Array.isArray(c[k]))c[k]=[]});return c}
+  ['accounts','cats','funds'].forEach(k=>{if(!Array.isArray(c[k]))c[k]=[]});
+  c.funds.forEach(f=>{if(f.loan==null&&/^\s*pr[eé]stamo/i.test(f.name||'')){f.loan=true;c._loanMig=(c._loanMig||0)+1}});return c}
 const clone=o=>JSON.parse(JSON.stringify(o));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -49,6 +50,8 @@ const fxOf=cur=>cur===C.settings.base?1:(+C.settings.fx||1);
 const acc=id=>C.accounts.find(a=>a.id===id);
 const cat=id=>C.cats.find(a=>a.id===id);
 const fund=id=>C.funds.find(a=>a.id===id);
+const isLoan=f=>!!(f&&f.loan),loanList=()=>C.funds.filter(isLoan),goalFunds=()=>C.funds.filter(f=>!isLoan(f));
+const loanName=f=>String(f.name||'').replace(/^\s*pr[eé]stamos?\s*[-–:]?\s*/i,'')||f.name;
 const curOf=id=>(acc(id)||{}).cur||C.settings.base;
 const toBase=(amt,id)=>r2(amt*fxOf(curOf(id)));
 const isCard=a=>a&&a.kind==='card';
@@ -82,8 +85,8 @@ function stats(off){off=off||0;const r=range(off),past=off<0,t=past?r.end:today(
   const len=dayDiff(r.start,r.end)+1,done=Math.min(len,Math.max(0,dayDiff(r.start,t)+1)),elapsed=done/len;
   let avail=0,saved=0,owed=0,drafted=0;
   C.accounts.forEach(a=>{const v=bal[a.id]*fxOf(a.cur);if(isCard(a)){owed+=-v;drafted+=past?0:draftSum(a.id)*fxOf(a.cur)}else if(a.savings)saved+=v;else avail+=v});
-  const funds=Object.values(fb).reduce((s,v)=>s+v,0);
-  return{t,r,bal,fb,sp,budget,used,left:budget-used,len,done,elapsed,avail,saved,owed,drafted,funds,drift:r2(funds-saved),p:periodOf(today()),past}}
+  const funds=Object.values(fb).reduce((s,v)=>s+v,0),lentOut=r2(loanList().reduce((t,f)=>t-(fb[f.id]||0),0)),fundsReal=r2(funds+lentOut);
+  return{t,r,bal,fb,sp,budget,used,left:budget-used,len,done,elapsed,avail,saved,owed,drafted,funds,fundsReal,lentOut,drift:r2(funds-saved),p:periodOf(today()),past}}
 
 function flags(s){const F=[],t=s.t;const add=(lv,tag,html,go)=>F.push({lv,tag,html,go});
   C.cats.filter(c=>c.kind==='expense'&&+c.budget>0).forEach(c=>{const b=budgetOf(c),u=s.sp.m[c.id]||0;
@@ -101,7 +104,7 @@ function flags(s){const F=[],t=s.t;const add=(lv,tag,html,go)=>F.push({lv,tag,ht
   const m=monthOf(t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c));
   C.cats.filter(c=>c.kind==='bill'&&+c.due&&!paid.has(c.id)).forEach(c=>{const dim=pd(m.end).getDate(),due=iso(new Date(pd(t).getFullYear(),pd(t).getMonth(),Math.min(+c.due,dim))),n=dayDiff(t,due);
     if(n<0)add('bad','Late',`<b>${esc(c.name)}</b> was due ${nice(due)} and is not recorded as paid`);else if(n<=4)add('warn','Due',`<b>${esc(c.name)}</b> is due ${when(due)} (${fmt(+c.budget||0)})`)});
-  if(C.funds.length&&Math.abs(s.drift)>=1)add('warn','Drift',s.drift>0?`Funds add up to <b>${fmt(s.drift)}</b> more than your savings accounts hold`:`Savings accounts hold <b>${fmt(-s.drift)}</b> that is not assigned to any fund`,'funds');
+  if(C.funds.length&&Math.abs(s.drift)>=1)add('warn','Drift',s.drift>0?`Funds add up to <b>${fmt(s.drift)}</b> more than your savings accounts${loanList().length?' plus what you are owed':''} hold`:`Savings accounts hold <b>${fmt(-s.drift)}</b> that is not assigned to any fund`,'funds');
   const old=C.accounts.filter(a=>!isCard(a)&&a.checked&&dayDiff(a.checked,t)>20&&Math.abs(s.bal[a.id])>0.5);
   if(old.length)add('','Check',`${old.length} account${old.length>1?'s':''} not checked against the bank in over 20 days: ${old.map(a=>esc(a.name)).join(', ')}`,'payday');
   const n=dayDiff(t,s.p.next);if(n<=2)add('ok','Payday',`Payday ${when(s.p.next)}. Your review is ready.`,'payday');
@@ -127,7 +130,7 @@ async function putTx(x){const id=x.id||uid(),body=clone(x);delete body.id;body.t
   const row=Object.assign({id},body),i=T.findIndex(y=>y.id===id);if(i>=0)T[i]=row;else T.push(row);sortT();render();return id}
 async function delTx(id){try{await api('DELETE','/api/tx/'+encodeURIComponent(id))}catch(e){return fail(e)}T=T.filter(x=>x.id!==id);render()}
 function sortT(){T.sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:(b.ts||0)-(a.ts||0))}
-async function loadState(){const s=await api('GET','/api/state');C=norm(s.config||{});D=s.drafts&&s.drafts.cards?s.drafts:{cards:{}};T=s.tx||[];sortT();rev=s.rev;needSync=false;loaded=true;initUi();render();
+async function loadState(){const s=await api('GET','/api/state');C=norm(s.config||{});if(C._loanMig){delete C._loanMig;saveCfg()}D=s.drafts&&s.drafts.cards?s.drafts:{cards:{}};T=s.tx||[];sortT();rev=s.rev;needSync=false;loaded=true;initUi();render();
   if(C.settings.fxAuto&&C.settings.fxDate!==today())acts.fxFetch({quiet:'1'})}
 async function sync(){if(!me||!loaded||dirtyC||dirtyD||imp.state==='writing'||ui.edit||document.hidden)return;
   try{const r=await api('GET','/api/rev');if(r.rev!==rev||needSync)await loadState()}catch(e){}}
@@ -187,7 +190,7 @@ async function doRestore(text){let j;try{j=JSON.parse(text)}catch(e){return toas
   try{await api('POST','/api/restore',body);ui.restoreText='';ui.off=0;await loadState();toast(body.movements.length+' movements restored')}catch(e){fail(e)}}
 
 /* ---------- rendering ---------- */
-const VIEWS=[['home','Home'],['payday','Payday'],['drafts','Drafts'],['movements','Movements'],['funds','Funds'],['setup','Setup']];
+const VIEWS=[['home','Home'],['payday','Payday'],['drafts','Drafts'],['movements','Movements'],['funds','Funds'],['loans','Loans'],['setup','Setup']];
 function shell(){$('app').innerHTML=`<header class="top"><div class="brand"><b>${esc(APPNAME)}</b><small id="sub"></small></div>
   <nav class="tabs" id="tabs" aria-label="Sections">${VIEWS.map(v=>`<button data-act="go" data-v="${v[0]}">${v[1]}</button>`).join('')}<i class="ind" id="ind"></i></nav>
   <button class="add" id="addBtn" data-act="toggleDesk" aria-expanded="false"><span class="plus" aria-hidden="true">+</span><span id="addLb">Add</span></button>
@@ -204,7 +207,7 @@ function paint(){if(!me)return paintAuth();const ae=document.activeElement,fid=a
   $('sub').textContent=nice(today())+' · payday '+when(s.p.next);
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===ui.view));moveInd();
   entering=loaded&&ui.view!==lastView;
-  const body=!loaded?'<p class="muted">Loading…</p>':({home,payday,drafts,movements,funds,setup})[ui.view](s);
+  const body=!loaded?'<p class="muted">Loading…</p>':({home,payday,drafts,movements,funds,loans,setup})[ui.view](s);
   main.innerHTML=(stale?'<div class="note">You are offline. Changes will not be saved until the connection is back.</div>':'')+body;
   if(entering){lastView=ui.view;enterAt=performance.now();main.classList.remove('enter');void main.offsetWidth;main.classList.add('enter')}
   const el=performance.now()-enterAt;if(el<1600)main.style.setProperty('--el',(-el)+'ms');else main.classList.remove('enter');
@@ -222,7 +225,7 @@ function animate(){document.querySelectorAll('[data-k]').forEach(el=>{const k=el
 function toast(m,u){ui.toast=m;ui.toastUndo=!!u;render();clearTimeout(toast.t);toast.t=setTimeout(()=>{ui.toast='';ui.toastUndo=false;render()},u?7000:3600)}
 const opt=(v,l,sel)=>`<option value="${esc(v)}"${String(v)===String(sel||'')?' selected':''}>${esc(l)}</option>`;
 const accOpts=(sel,f)=>C.accounts.filter(f||(()=>true)).map(a=>opt(a.id,a.name+(a.cur!==C.settings.base?' ('+a.cur+')':''),sel)).join('');
-const fundOpts=(sel,none)=>opt('',none,sel)+C.funds.map(f=>opt(f.id,f.name,sel)).join('')+'<option value="__newfund">+ New fund…</option>';
+const fundOpts=(sel,none)=>opt('',none,sel)+goalFunds().map(f=>opt(f.id,f.name,sel)).join('')+'<option value="__newfund">+ New fund…</option>'+`<optgroup label="Loans">${loanList().map(f=>opt(f.id,f.name,sel)).join('')}<option value="__newloan">+ New loan…</option></optgroup>`;
 function catOpts(sel,kinds){return opt('','Choose…',sel)+kinds.map(k=>{const L=C.cats.filter(c=>c.kind===k);return L.length?`<optgroup label="${k==='bill'?'Bills':k==='income'?'Income':'Spending'}">${L.map(c=>opt(c.id,c.name,sel)).join('')}</optgroup>`:''}).join('')}
 const sec=(title,aside,body,cls)=>`<section class="sec ${cls||''}"><header class="sh"><h2>${title}</h2>${aside||''}</header>${body}</section>`;
 
@@ -250,7 +253,7 @@ function home(s){if(!C.accounts.length)return sec('Nothing set up yet','',`<p cl
     <div class="cell"><div class="l">${s.past?'Available at close':'Available now'}</div><div class="v">${N('avail',s.avail)}</div><div class="s">Everyday accounts and cash</div></div>
     <div class="cell"><div class="l">Owed on cards</div><div class="v">${N('owed',s.owed+s.drafted)}</div><div class="s">${s.past?'At the end of '+nice(s.r.end):s.drafted?fmt(s.drafted)+' still in drafts':'Nothing in drafts'}</div></div>
     <div class="cell"><div class="l">After cards</div><div class="v ${s.avail-s.owed-s.drafted<0?'neg':''}">${N('after',s.avail-s.owed-s.drafted)}</div><div class="s">Available minus card debt</div></div>
-    <div class="cell"><div class="l">In funds</div><div class="v">${N('funds',s.funds)}</div><div class="s">${Math.abs(s.drift)<1?'Matches savings accounts':'Off by '+fmt(Math.abs(s.drift))}</div></div>${nsd}
+    <div class="cell"><div class="l">In funds</div><div class="v">${N('funds',s.fundsReal)}</div><div class="s">${Math.abs(s.drift)<1?(s.lentOut?'Savings plus '+fmt(s.lentOut)+' owed to you':'Matches savings accounts'):'Off by '+fmt(Math.abs(s.drift))}</div></div>${nsd}
   </div>
   ${sec('Needs attention',`<span class="aside">${F.filter(f=>f.lv==='bad'||f.lv==='warn').length||'nothing'} to resolve</span>`,flagRows||'<div class="flag ok"><span class="stamp">Clear</span><span>No budget, card or bill needs you right now.</span></div>')}
   ${sec('Budgets','<span class="aside">the mark shows an even pace for today</span>',(exp.map(c=>barRow('b-'+c.id,c.name,s.sp.m[c.id]||0,budgetOf(c),s.elapsed)).join('')||'<p class="muted">Add spending categories in Setup.</p>')+(s.sp.m['']?barRow('b-none','Uncategorized',s.sp.m[''],0,null):''))}
@@ -419,10 +422,10 @@ function movements(s){const f=ui.filter;const L=shownTx();
   ${selOn('tx','')?selBar('tx',''):'<p class="muted small" style="margin:0 0 6px">Tick movements to duplicate, re-categorize, copy or send them to a draft. Drag ⠿ onto the Add panel to reuse one. Shift-click selects a range.</p>'}
   ${L.slice(0,300).map(x=>txRow(x,true)).join('')||'<p class="muted">Nothing here yet. Press Add to write your first movement.</p>'}${L.length>300?'<p class="muted small">Showing the latest 300. Filter to find older ones.</p>':''}`)}
 
-function funds(s){return`<div class="strip"><div class="cell"><div class="l">In funds</div><div class="v">${N('fd-t',s.funds)}</div><div class="s">What you have promised to goals</div></div><div class="cell"><div class="l">In savings accounts</div><div class="v">${N('fd-s',s.saved)}</div><div class="s">What the bank actually holds</div></div>
+function funds(s){return`<div class="strip"><div class="cell"><div class="l">In funds</div><div class="v">${N('fd-t',s.fundsReal)}</div><div class="s">What you have promised to goals</div></div><div class="cell"><div class="l">In savings accounts</div><div class="v">${N('fd-s',s.saved)}</div><div class="s">What the bank actually holds</div></div>${s.lentOut||loanList().length?`<div class="cell"><div class="l">Owed to you</div><div class="v">${N('fd-o',s.lentOut)}</div><div class="s"><button class="link" data-act="go" data-v="loans">See loans</button></div></div>`:''}
   <div class="cell"><div class="l">Difference</div><div class="v ${Math.abs(s.drift)<1?'':'neg'}">${N('fd-d',Math.abs(s.drift))}</div><div class="s">${Math.abs(s.drift)<1?'They match':s.drift>0?'Missing from savings':'Not assigned to a fund'}</div></div></div>
   ${interestSec()}
-  ${sec('Funds','<span class="aside">a fund grows when you transfer into savings and shrinks when you pay from savings</span>',C.funds.map(f=>{const v=s.fb[f.id],g=+f.goal||0,pct=g>0?Math.max(0,Math.min(100,v/g*100)):0,left=g-v,mo=+f.monthly>0&&left>0?Math.ceil(left/f.monthly):null;
+  ${sec('Funds','<span class="aside">a fund grows when you transfer into savings and shrinks when you pay from savings</span>',goalFunds().map(f=>{const v=s.fb[f.id],g=+f.goal||0,pct=g>0?Math.max(0,Math.min(100,v/g*100)):0,left=g-v,mo=+f.monthly>0&&left>0?Math.ceil(left/f.monthly):null;
     return`<div class="brow"><span class="n">${esc(f.name)} ${v<0?'<span class="tag warn">lent out</span>':g&&v>=g?'<span class="tag ok">reached</span>':''}</span><div>${g?`<div class="bar"><i data-k="fb-${f.id}" data-w="${pct.toFixed(1)}"></i></div>`:''}<div class="m" style="margin-top:4px">${g?`${Math.round(pct)}% of ${fmt(g)}${left>0?' · '+fmt(left)+' to go':''}${mo?' · about '+mo+' month'+(mo>1?'s':'')+' at '+fmt(+f.monthly)+'/mo':''}`:(v<0?'money owed back to you':'no goal set')}</div></div><span class="a"><b class="${v<0?'neg':''}" style="font-size:14px">${fmt(v)}</b></span></div>`}).join('')||'<p class="muted">Add funds in Setup.</p>')}`}
 
 function setup(){const inp=(path,v,n,w)=>`<input id="s-${path.replace(/\./g,'-')}" type="text" ${n?'inputmode="decimal" data-n="1"':''} data-cfg="${path}" value="${esc(v==null?'':v)}"${w?` style="width:${w}px"`:''}>`;
@@ -437,7 +440,7 @@ function setup(){const inp=(path,v,n,w)=>`<input id="s-${path.replace(/\./g,'-')
   <p class="muted small">Cut day is when the statement closes. Pay day is the bank's due date. Both are days of the month and only drive reminders.</p>`)+
   `<div class="grid2">${catTable('expense','Spending categories','Monthly budget')}${catTable('bill','Bills and subscriptions','Monthly amount',1)}${catTable('income','Income','Expected per month')}
   ${sec('Funds',addB('funds'),`<div class="scroll"><table style="min-width:480px"><tr><th>Name</th><th>Goal</th><th>Starting amount</th><th>Monthly plan</th><th></th></tr>
-  ${C.funds.map((f,i)=>`<tr><td>${inp('funds.'+i+'.name',f.name)}</td><td>${inp('funds.'+i+'.goal',f.goal,1,100)}</td><td>${inp('funds.'+i+'.open',f.open,1,100)}</td><td>${inp('funds.'+i+'.monthly',f.monthly,1,90)}</td><td class="r">${del('funds',i)}</td></tr>`).join('')}</table></div>`)}
+  ${C.funds.map((f,i)=>isLoan(f)?'':`<tr><td>${inp('funds.'+i+'.name',f.name)}</td><td>${inp('funds.'+i+'.goal',f.goal,1,100)}</td><td>${inp('funds.'+i+'.open',f.open,1,100)}</td><td>${inp('funds.'+i+'.monthly',f.monthly,1,90)}</td><td class="r">${del('funds',i)}</td></tr>`).join('')}</table></div>${loanList().length?'<p class="muted small">Loans are managed in the <button class="link" data-act="go" data-v="loans">Loans</button> tab.</p>':''}`)}
   ${sec('Preferences','',`<div class="form"><div class="g2"><label class="f">Main currency<select id="s-base" data-cfg="settings.base">${['CRC','USD','EUR','MXN','COP','GBP'].map(c=>opt(c,c,C.settings.base)).join('')}</select></label>
   <label class="f">Exchange rate (main currency per 1 USD)${inp('settings.fx',C.settings.fx,1)}</label></div>
   <div class="g2"><label class="f">Paydays (days of the month, comma separated)<input id="s-pd" type="text" data-cfg="settings.paydays" data-list="1" value="${esc((C.settings.paydays||[]).join(', '))}"></label>
@@ -553,7 +556,7 @@ function groupHead(id,g,gi,idx){const a=acc(id),L=(D.cards[id]||{}).lines||[],to
   const src=acc(g.from),p=`${id}.groups.${gi}`,byFund=!!(g.f&&src&&src.savings),fb=fundBals(),sav=C.accounts.filter(x=>!isCard(x)&&x.savings);
   const pay=isCard(a)?`<label class="gf">Pay from<select id="dg-${id}-${gi}-pay" data-gpay="${id}|${gi}"><option value="">Not paying yet</option>
       <optgroup label="Accounts">${C.accounts.filter(x=>!isCard(x)&&!x.savings).map(x=>opt(x.id,x.name,byFund?'':g.from)).join('')}</optgroup>
-      ${C.funds.length&&sav.length?`<optgroup label="Funds">${C.funds.map(f=>opt('fund:'+f.id,f.name+' ('+fmt(fb[f.id]||0)+')',byFund?'fund:'+g.f:'')).join('')}<option value="__newfund">+ New fund…</option></optgroup>`:''}</select></label>
+      ${C.funds.length&&sav.length?`<optgroup label="Funds">${goalFunds().map(f=>opt('fund:'+f.id,f.name+' ('+fmt(fb[f.id]||0)+')',byFund?'fund:'+g.f:'')).join('')}<option value="__newfund">+ New fund…</option></optgroup>`:''}</select></label>
       ${byFund?`<label class="gf">held in<select id="dg-${id}-${gi}-from" data-dr="${p}.from">${sav.map(x=>opt(x.id,x.name,g.from)).join('')}</select></label>`:''}`
     :`<label class="gf">Covered by fund<select id="dg-${id}-${gi}-f" data-dr="${p}.f">${fundOpts(g.f,'No fund')}</select></label>`;
   const note=isCard(a)&&src&&tot<0?`<span class="gnote">Posting also records a ${show} payment from ${byFund?'the '+esc((fund(g.f)||{}).name||'')+' fund, out of '+esc(src.name):esc(src.name)}${byFund&&(fb[g.f]||0)<-tot*fxOf(a.cur)?' · the fund has less than that':''}</span>`:'';
@@ -659,7 +662,7 @@ function selBar(kind,id){const others=C.accounts.filter(x=>x.id!==id);
     return`<div class="selbar" role="toolbar" aria-label="Selected lines"><b>${plural(L.length,'line')}</b><span class="selsum">${fmt(Math.abs(sum),a.cur)}</span>
     <button class="btn sm" data-act="selDup" title="Ctrl+D">Duplicate</button><button class="btn sm" data-act="selCopy" title="Ctrl+C">Copy</button>
     <select id="bk-c" data-bulk="c" aria-label="Set category">${catOpts('',['expense','bill','income']).replace('>Choose…<','>Set category…<')}</select>
-    <select id="bk-f" data-bulk="f" aria-label="Set fund"><option value="">Set fund…</option>${C.funds.map(f=>opt(f.id,f.name)).join('')}<option value="-">No fund</option></select>
+    <select id="bk-f" data-bulk="f" aria-label="Set fund"><option value="">Set fund…</option>${goalFunds().map(f=>opt(f.id,f.name)).join('')}${loanList().length?`<optgroup label="Loans">${loanList().map(f=>opt(f.id,f.name)).join('')}</optgroup>`:''}<option value="-">No fund</option></select>
     <input id="bk-d" type="date" data-bulk="d" max="${today()}" aria-label="Set date" title="Set date">
     <select id="bk-g" data-bulk="g" aria-label="Group"><option value="">Group…</option><option value="new">New group</option>${dGroups(id).map(g=>opt(g.id,g.name||'Group')).join('')}${dGroups(id).length?'<option value="-">No group</option>':''}</select>
     <select id="bk-m" data-bulk="m" aria-label="Move or copy to another account"><option value="">Move or copy to…</option><optgroup label="Move to">${others.map(x=>opt('mv:'+x.id,x.name)).join('')}</optgroup><optgroup label="Copy to">${others.map(x=>opt('cp:'+x.id,x.name)).join('')}</optgroup></select>
@@ -834,19 +837,70 @@ boot();
 document.addEventListener('focusin',e=>{const el=e.target;if(el.tagName==='SELECT')el.dataset.prev=el.value},true);
 let nfBox=null;
 function closeNewFund(){if(nfBox){nfBox.remove();nfBox=null}}
-function newFundFrom(sel){const prev=sel.dataset.prev||'';sel.value=prev;const selId=sel.id,ds=Object.assign({},sel.dataset);closeNewFund();
-  nfBox=document.createElement('div');nfBox.className='newfund';nfBox.innerHTML='<input type="text" placeholder="Fund name, e.g. Prestamo-Lindsay" aria-label="New fund name"><span>Enter to create · Esc to cancel</span>';
+function newFundFrom(sel,loan){const prev=sel.dataset.prev||'';sel.value=prev;const selId=sel.id,ds=Object.assign({},sel.dataset);closeNewFund();
+  nfBox=document.createElement('div');nfBox.className='newfund';nfBox.innerHTML='<input type="text" placeholder="'+(loan?'Who is the loan for?':'Fund name')+'" aria-label="New fund name"><span>Enter to create · Esc to cancel</span>';
   document.body.appendChild(nfBox);const b=sel.getBoundingClientRect();nfBox.style.left=Math.round(Math.min(b.left,innerWidth-300))+'px';nfBox.style.top=Math.round(b.bottom+6)+'px';
   const inp=nfBox.querySelector('input');inp.focus();
   inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.key==='Escape'){ev.preventDefault();closeNewFund()}
     else if(ev.key==='Enter'){ev.preventDefault();const name=inp.value.trim();if(!name)return;
-      const ex=C.funds.find(f=>f.name.toLowerCase()===name.toLowerCase());let f=ex;
-      if(!f){f={id:uid(),name,goal:'',open:0,monthly:''};C.funds.push(f);saveCfg();const y=clone(f);record('New fund '+name,()=>{C.funds=C.funds.filter(x=>x.id!==y.id);saveCfg()},()=>{C.funds.push(clone(y));saveCfg()})}
+      const ex=C.funds.find(f=>f.name.toLowerCase()===name.toLowerCase()||(loan&&loanName(f).toLowerCase()===name.toLowerCase()));let f=ex;
+      if(!f){f={id:uid(),name:loan&&!/^pr[eé]stamo/i.test(name)?'Prestamo-'+name:name,goal:'',open:0,monthly:'',loan:!!loan};C.funds.push(f);saveCfg();const y=clone(f);record('New fund '+name,()=>{C.funds=C.funds.filter(x=>x.id!==y.id);saveCfg()},()=>{C.funds.push(clone(y));saveCfg()})}
       closeNewFund();render();
       if(ds.dr){const id=ds.dr.split('.')[0];ensureDraft(id);setPath(D.cards,ds.dr,f.id);saveDr();render()}
       else if(ds.b){setPath(ui,ds.b,f.id);render()}
       else if(ds.cfg){setPath(C,ds.cfg,f.id);saveCfg();render()}
       else{const el=document.getElementById(selId);if(el){el.value=[...el.options].some(o=>o.value===f.id)?f.id:'fund:'+f.id;el.dispatchEvent(new Event('change',{bubbles:true}))}}
-      toast((ex?'Using the existing fund ':'Created the fund ')+f.name,true)}});
+      toast((ex?'Using the existing ':'Created the ')+(isLoan(f)?'loan ':'fund ')+f.name,true)}});
   inp.addEventListener('blur',()=>setTimeout(()=>{if(nfBox&&!nfBox.contains(document.activeElement))closeNewFund()},150))}
-['input','change'].forEach(t=>document.addEventListener(t,e=>{const el=e.target;if(el.tagName==='SELECT'&&el.value==='__newfund'){e.stopImmediatePropagation();if(!nfBox)newFundFrom(el)}},true));
+['input','change'].forEach(t=>document.addEventListener(t,e=>{const el=e.target;if(el.tagName==='SELECT'&&(el.value==='__newfund'||el.value==='__newloan')){e.stopImmediatePropagation();if(!nfBox)newFundFrom(el,el.value==='__newloan')}},true));
+
+/* ---------- loans: money you lent out of savings ----------
+   A loan is stored as a fund flagged loan:true, so every number keeps the exact
+   math it always had: lending from savings lowers the loan fund (owed goes up),
+   a repayment into savings raises it (owed goes down). Funds = savings + owed. */
+function loanRows(f){let owed=-(+f.open||0);const rows=[];
+  T.slice().sort((p,q)=>p.d<q.d?-1:p.d>q.d?1:(p.ts||0)-(q.ts||0)).forEach(x=>{let d=0,counted=true;
+    if(x.t==='fund'){if(x.f===f.id)d=-x.amt;else if(x.ff===f.id)d=x.amt;else return}
+    else if(x.f===f.id){d=-fundDelta(x);if(!d)counted=false}else return;
+    owed=r2(owed+d);rows.push({x,d,owed,counted})});
+  return{start:-(+f.open||0),rows,owed:r2(owed)}}
+function loanForm(f){const k=ui.loanForm,sav=C.accounts.filter(a=>!isCard(a)&&a.savings),from=acc(k.a)||acc(C.settings.fundFrom)||sav[0],p='lf';
+  return`<div class="form loanf"><div class="g2"><label class="f">${k.kind==='lend'?'Amount lent':'Amount paid back'}<input id="${p}-amt" type="text" inputmode="decimal" data-b="loanForm.amt" value="${esc(k.amt||'')}" placeholder="0"></label>
+  <label class="f">${k.kind==='lend'?'Taken from':'Paid into'}<select id="${p}-a" data-b="loanForm.a">${sav.map(a=>opt(a.id,a.name+' · '+fmt(balances()[a.id],a.cur),from&&from.id)).join('')}</select></label></div>
+  <div class="g2"><label class="f">Date<input id="${p}-d" type="date" data-b="loanForm.d" value="${esc(k.d||'')}"></label><label class="f">Note<input id="${p}-n" type="text" data-b="loanForm.n" value="${esc(k.n||'')}" placeholder="${k.kind==='lend'?'what it was for':'optional'}"></label></div>
+  <div class="row-btns"><button class="btn pri" data-act="loanSave" data-id="${f.id}">${k.kind==='lend'?'Record the loan':'Record the repayment'}</button><button class="btn" data-act="loanCancel">Cancel</button></div></div>`}
+function loanCard(f,s){const L=loanRows(f),lent=r2(L.start+L.rows.filter(r=>r.d>0).reduce((t,r)=>t+r.d,0)),back=r2(-L.rows.filter(r=>r.d<0).reduce((t,r)=>t+r.d,0)),pct=lent>0?Math.max(0,Math.min(100,back/lent*100)):0,i=C.funds.indexOf(f),open=ui.loanOpen===f.id;
+  const hist=L.rows.slice().reverse().slice(0,open?500:4).map(r=>{const a=acc(r.x.a)||{};return`<div class="lrow${r.counted?'':' off'}"><span class="d">${nice(r.x.d)}</span><span class="n">${esc(r.x.n||(r.x.t==='fund'?'Moved between funds':r.d>0?'Lent':'Repaid'))}<small>${esc(r.x.t==='fund'?(fund(r.d>0?r.x.f:r.x.ff)||{}).name||'':a.name||'')}${r.counted?'':' · not from savings, so it does not change this loan'}</small></span><b class="fig ${r.d>0?'':'pos'}">${r.counted?(r.d>0?'+':'−')+fmt(Math.abs(r.d)):fmt(r.x.amt,(acc(r.x.a)||{}).cur)}</b><span class="fig muted">${fmt(r.owed)}</span></div>`}).join('');
+  return`<section class="sec loan${L.owed<0.5?' settled':''}" id="loan-${f.id}"><header class="sh"><h2>${esc(loanName(f))}</h2><span class="aside">${L.owed<-0.5?'paid back '+fmt(-L.owed)+' more than lent':L.owed<0.5?'settled':'owes you'}</span></header>
+  <div class="lhead"><div class="big fig">${fmt(Math.max(0,L.owed))}</div><div class="lmeta"><div class="bar"><i data-k="lb-${f.id}" data-w="${pct.toFixed(1)}"></i></div><div class="m">${fmt(back)} paid back of ${fmt(lent)} lent${L.start?' · '+fmt(L.start)+' from before you started':''}</div></div>
+  <div class="row-btns"><button class="btn sm" data-act="loanNew" data-id="${f.id}" data-kind="repay">Repayment</button><button class="btn sm" data-act="loanNew" data-id="${f.id}" data-kind="lend">Lend more</button></div></div>
+  ${ui.loanForm&&ui.loanForm.id===f.id?loanForm(f):''}
+  ${hist?`<div class="lhist"><div class="lrow th"><span>Date</span><span>What</span><span class="r">Change</span><span class="r">Owed after</span></div>${hist}</div>`:'<p class="muted small">No movements yet.</p>'}
+  <div class="lfoot">${L.rows.length>4?`<button class="link" data-act="loanToggle" data-id="${f.id}">${open?'Show less':'Show all '+L.rows.length}</button>`:'<span></span>'}
+  <details class="ledit"><summary>Edit</summary><div class="g2"><label class="f">Name<input id="ln-${f.id}" type="text" data-cfg="funds.${i}.name" value="${esc(f.name)}"></label><label class="f">Owed before you started<input id="lo-${f.id}" type="text" inputmode="decimal" data-loanopen="${i}" value="${esc(-(+f.open||0)||'')}"></label></div>
+  <div class="row-btns"><button class="btn sm" data-act="loanUnmark" data-id="${f.id}">Treat as a normal fund</button><button class="btn sm danger" data-act="del" data-k="funds" data-i="${i}">${ui.confirm==='funds'+i?'Confirm':'Delete'}</button></div></details></div></section>`}
+function loans(s){const Ls=loanList(),act=Ls.filter(f=>loanRows(f).owed>=0.5||ui.loanForm&&ui.loanForm.id===f.id),done=Ls.filter(f=>!act.includes(f)),ok=Math.abs(s.drift)<1;
+  const lentYear=r2(T.filter(x=>x.d.slice(0,4)===s.t.slice(0,4)&&Ls.some(f=>f.id===x.f)&&x.t!=='fund').reduce((t,x)=>t+Math.max(0,-fundDelta(x)),0));
+  return`<div class="strip"><div class="cell"><div class="l">Owed to you</div><div class="v">${N('ln-t',s.lentOut)}</div><div class="s">${act.length} open loan${act.length===1?'':'s'}</div></div>
+  <div class="cell"><div class="l">Lent this year</div><div class="v">${N('ln-y',lentYear)}</div><div class="s">From your savings accounts</div></div>
+  <div class="cell"><div class="l">Funds check</div><div class="v ${ok?'':'neg'}">${ok?'Matches':N('ln-d',Math.abs(s.drift))}</div><div class="s">Funds ${fmt(s.fundsReal)} = savings ${fmt(s.saved)} + owed ${fmt(s.lentOut)}${ok?'':' · off'}</div></div></div>
+  <p class="muted small lnote">A loan is money that left a savings account but is still yours. Lending lowers savings and raises what is owed; a repayment does the opposite, so your funds never change. In drafts, pick the loan in the Fund column of a savings line.</p>
+  ${act.map(f=>loanCard(f,s)).join('')}
+  ${ui.loanAdd?`<section class="sec"><header class="sh"><h2>New loan</h2></header><div class="form"><div class="g2"><label class="f">Who<input id="la-n" type="text" data-b="loanAdd.n" value="${esc(ui.loanAdd.n||'')}" placeholder="Name"></label><label class="f">Already owed before today<input id="la-o" type="text" inputmode="decimal" data-b="loanAdd.o" value="${esc(ui.loanAdd.o||'')}" placeholder="0"></label></div>
+  <div class="row-btns"><button class="btn pri" data-act="loanCreate">Create</button><button class="btn" data-act="loanAddToggle">Cancel</button></div></div></section>`:`<p><button class="btn" data-act="loanAddToggle">+ New loan</button></p>`}
+  ${done.length?sec('Settled',`<span class="aside">${done.length}</span>`,done.map(f=>`<div class="brow"><span class="n">${esc(loanName(f))}</span><span class="m muted">${loanRows(f).rows.length} movements</span><span class="a"><button class="link" data-act="loanNew" data-id="${f.id}" data-kind="lend">Lend again</button></span></div>`).join('')):''}`}
+Object.assign(acts,{
+  loanNew(d){const sav=C.accounts.filter(a=>!isCard(a)&&a.savings);if(!sav.length)return toast('Mark a savings account in Setup first.');
+    ui.loanForm={id:d.id,kind:d.kind,amt:'',a:(acc(C.settings.fundFrom)&&isSav(C.settings.fundFrom)?C.settings.fundFrom:sav[0].id),d:ui.lastDate||lastUsedDate(),n:''};render();setTimeout(()=>{const el=$('lf-amt');if(el)el.focus()},30)},
+  loanCancel(){ui.loanForm=null;render()},
+  loanToggle(d){ui.loanOpen=ui.loanOpen===d.id?'':d.id;render()},
+  loanAddToggle(){ui.loanAdd=ui.loanAdd?null:{n:'',o:''};render();setTimeout(()=>{const el=$('la-n');if(el)el.focus()},30)},
+  async loanSave(d){const k=ui.loanForm,f=fund(d.id),a=acc(k.a),amt=r2(num(k.amt));if(!f||!a)return;if(!(amt>0))return toast('Type an amount.');
+    const x={id:uid(),t:k.kind==='lend'?'expense':'income',d:k.d||today(),a:a.id,amt,base:toBase(amt,a.id),c:'',f:f.id,n:k.n||(k.kind==='lend'?'Loan to ':'Repayment from ')+loanName(f)};
+    if(!await putTx(x))return;ui.lastDate=x.d;C.settings.fundFrom=a.id;saveCfg();ui.loanForm=null;const y=clone(x);record((k.kind==='lend'?'Loan to ':'Repayment from ')+loanName(f),()=>delTx(y.id),()=>putTx(clone(y)));render();
+    toast((k.kind==='lend'?'Lent ':'Repaid ')+fmt(amt,a.cur)+'. '+loanName(f)+' now owes '+fmt(Math.max(0,loanRows(f).owed)),true)},
+  loanCreate(){const n=(ui.loanAdd.n||'').trim();if(!n)return toast('Type a name.');const o=r2(num(ui.loanAdd.o));
+    const f={id:uid(),name:/^pr[eé]stamo/i.test(n)?n:'Prestamo-'+n,goal:'',open:-o,monthly:'',loan:true};C.funds.push(f);saveCfg();ui.loanAdd=null;const y=clone(f);
+    record('New loan '+n,()=>{C.funds=C.funds.filter(x=>x.id!==y.id);saveCfg()},()=>{C.funds.push(clone(y));saveCfg()});render();toast('Loan for '+loanName(f)+' created',true)},
+  loanUnmark(d){const f=fund(d.id);if(!f)return;f.loan=false;saveCfg();record('Fund '+f.name,()=>{f.loan=true;saveCfg()},()=>{f.loan=false;saveCfg()});render();toast(f.name+' is a normal fund again',true)}});
+document.addEventListener('change',e=>{const el=e.target;if(!el.dataset||el.dataset.loanopen==null)return;const f=C.funds[+el.dataset.loanopen];if(!f)return;const was=f.open,v=-r2(num(el.value));f.open=v;saveCfg();record('Starting amount',()=>{f.open=was;saveCfg()},()=>{f.open=v;saveCfg()});render()});
