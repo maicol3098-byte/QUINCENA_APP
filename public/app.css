@@ -293,3 +293,16 @@ tr.grp.droptarget{outline:0;background:none!important} tr.grp.droptarget .grph{b
 .fxrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center;padding:10px 0;border-top:1px solid var(--rule)}
 .fxrow:first-of-type{border-top:0}.fxrow .row-btns{grid-column:1/-1;justify-content:flex-end}
 .fxrow select{max-width:220px}
+
+/* monthly payments */
+.plan{padding:12px 0;border-top:1px solid var(--rule)}.plan:first-child{border-top:0;padding-top:2px}
+.pl-top{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center}
+.pl-n small{display:block;color:var(--muted);font-size:12.5px}
+.pl-a{font-size:16px;min-width:110px;text-align:right}
+.pl-prog{display:grid;grid-template-columns:minmax(80px,260px) auto;gap:12px;align-items:center;margin-top:8px}
+.pl-prog:has(> :only-child){grid-template-columns:1fr}
+.pl-btns{margin-top:8px}
+.tag.bad{color:var(--red);background:color-mix(in srgb,var(--red) 14%,transparent)}
+.plan.done{opacity:.7}
+.planf{background:var(--soft);border-radius:16px;padding:14px;margin-top:10px}
+.planf input,.planf select{background:var(--paper)}

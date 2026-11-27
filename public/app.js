@@ -4,7 +4,7 @@ let C=norm({}), D={cards:{}}, T=[], loaded=false, stale=false;
 const ui={view:'home',mode:'period',off:0,desk:false,qa:blank(),edit:null,filter:{q:'',a:'',c:'',from:'',to:''},bank:{},pay:{},paste:{},pasteOpen:'',sel:{kind:'',acc:'',keys:[]},selAnchor:null,clip:null,undo:null,freshSet:null,flash:null,openAcc:'',openAt:0,dd:'',plan:{},sv:{from:'',to:''},busy:false,auth:{mode:'in',email:'',name:'',pass:'',remember:true,err:'',first:false,signup:false,busy:false},pw:{cur:'',next:''},nu:{email:'',name:'',pass:'',role:'user'},users:null,signupOpen:false,reset:{},restoreText:'',confirm:'',recent:[],fresh:null,toast:''};
 function blank(){return{t:'expense',amt:'',a:'',to:'',toAmt:'',c:'',f:'',ff:'',d:'',n:''}}
 function norm(c){c=c||{};c.settings=Object.assign({base:'CRC',fx:500,paydays:[15,30],noSpend:0},c.settings||{});
-  ['accounts','cats','funds'].forEach(k=>{if(!Array.isArray(c[k]))c[k]=[]});
+  ['accounts','cats','funds','plans'].forEach(k=>{if(!Array.isArray(c[k]))c[k]=[]});
   c.funds.forEach(f=>{if(f.loan==null&&/^\s*pr[eé]stamo/i.test(f.name||'')){f.loan=true;c._loanMig=(c._loanMig||0)+1}});return c}
 const clone=o=>JSON.parse(JSON.stringify(o));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -105,6 +105,7 @@ function flags(s){const F=[],t=s.t;const add=(lv,tag,html,go)=>F.push({lv,tag,ht
   C.cats.filter(c=>c.kind==='bill'&&+c.due&&!paid.has(c.id)).forEach(c=>{const dim=pd(m.end).getDate(),due=iso(new Date(pd(t).getFullYear(),pd(t).getMonth(),Math.min(+c.due,dim))),n=dayDiff(t,due);
     if(n<0)add('bad','Late',`<b>${esc(c.name)}</b> was due ${nice(due)} and is not recorded as paid`);else if(n<=4)add('warn','Due',`<b>${esc(c.name)}</b> is due ${when(due)} (${fmt(+c.budget||0)})`)});
   if(C.funds.length&&Math.abs(s.drift)>=1)add('warn','Drift',s.drift>0?`Funds add up to <b>${fmt(s.drift)}</b> more than your savings accounts${loanList().length?' plus what you are owed':''} hold`:`Savings accounts hold <b>${fmt(-s.drift)}</b> that is not assigned to any fund`,'funds');
+  planFlags(t).forEach(f=>add(f.lv,f.tag,f.html,'plans'));
   const old=C.accounts.filter(a=>!isCard(a)&&a.checked&&dayDiff(a.checked,t)>20&&Math.abs(s.bal[a.id])>0.5);
   if(old.length)add('','Check',`${old.length} account${old.length>1?'s':''} not checked against the bank in over 20 days: ${old.map(a=>esc(a.name)).join(', ')}`,'payday');
   const n=dayDiff(t,s.p.next);if(n<=2)add('ok','Payday',`Payday ${when(s.p.next)}. Your review is ready.`,'payday');
@@ -190,7 +191,7 @@ async function doRestore(text){let j;try{j=JSON.parse(text)}catch(e){return toas
   try{await api('POST','/api/restore',body);ui.restoreText='';ui.off=0;await loadState();toast(body.movements.length+' movements restored')}catch(e){fail(e)}}
 
 /* ---------- rendering ---------- */
-const VIEWS=[['home','Home'],['payday','Payday'],['drafts','Drafts'],['movements','Movements'],['funds','Funds'],['loans','Loans'],['setup','Setup']];
+const VIEWS=[['home','Home'],['payday','Payday'],['drafts','Drafts'],['movements','Movements'],['funds','Funds'],['loans','Loans'],['plans','Monthly'],['setup','Setup']];
 function shell(){$('app').innerHTML=`<header class="top"><div class="brand"><b>${esc(APPNAME)}</b><small id="sub"></small></div>
   <nav class="tabs" id="tabs" aria-label="Sections">${VIEWS.map(v=>`<button data-act="go" data-v="${v[0]}">${v[1]}</button>`).join('')}<i class="ind" id="ind"></i></nav>
   <button class="add" id="addBtn" data-act="toggleDesk" aria-expanded="false"><span class="plus" aria-hidden="true">+</span><span id="addLb">Add</span></button>
@@ -207,7 +208,7 @@ function paint(){if(!me)return paintAuth();const ae=document.activeElement,fid=a
   $('sub').textContent=nice(today())+' · payday '+when(s.p.next);
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===ui.view));moveInd();
   entering=loaded&&ui.view!==lastView;
-  const body=!loaded?'<p class="muted">Loading…</p>':({home,payday,drafts,movements,funds,loans,setup})[ui.view](s);
+  const body=!loaded?'<p class="muted">Loading…</p>':({home,payday,drafts,movements,funds,loans,plans,setup})[ui.view](s);
   main.innerHTML=(stale?'<div class="note">You are offline. Changes will not be saved until the connection is back.</div>':'')+body;
   if(entering){lastView=ui.view;enterAt=performance.now();main.classList.remove('enter');void main.offsetWidth;main.classList.add('enter')}
   const el=performance.now()-enterAt;if(el<1600)main.style.setProperty('--el',(-el)+'ms');else main.classList.remove('enter');
@@ -794,7 +795,7 @@ const acts={
   addLine(d){const nl={n:'',amt:'',c:'',f:'',k:'out',d:nextDate(d.id)};ensureDraft(d.id).lines.push(nl);saveDr();render();const i=D.cards[d.id].lines.length-1;setTimeout(()=>{const el=$('dl-'+d.id+'-'+i+'-n');if(el)el.focus()},60)},
   rmLine(d){ensureDraft(d.id).lines.splice(+d.i,1);saveDr();render()},
   async post(d){if(ui.busy)return;const a=acc(d.id),dr=ensureDraft(d.id),only=selOn('draft',d.id)?new Set(selIdx()):null,L=dr.lines.filter((l,i)=>num(l.amt)>0&&(!only||only.has(i)));if(!L.length)return toast(only?'The selected lines have no amount.':'Nothing to post.');const X=[],G=dGroups(d.id),gOf=l=>G.find(g=>g.id===l.g);
-    for(const l0 of L){const g=gOf(l0),l=clone(l0);if(g&&g.f&&!l.f&&(!isCard(a)||isSav(g.from)))l.f=g.f;const x=buildTx(lineForm(d.id,l));if(typeof x==='string')return toast('"'+(l.n||fmt(num(l.amt),a.cur))+'": '+x);x.id=uid();X.push(x)}
+    for(const l0 of L){const g=gOf(l0),l=clone(l0);if(g&&g.f&&!l.f&&(!isCard(a)||isSav(g.from)))l.f=g.f;const x=buildTx(lineForm(d.id,l));if(typeof x==='string')return toast('"'+(l.n||fmt(num(l.amt),a.cur))+'": '+x);if(l.plan)x.plan=l.plan;x.id=uid();X.push(x)}
     let nPay=0;if(isCard(a))for(const g of G){const from=acc(g.from);if(!from)continue;const owe=-L.filter(l=>l.g===g.id).reduce((t,l)=>t+lineEff(l),0);if(!(owe>0))continue;
       const y={t:'transfer',d:ui.dd||today(),a:from.id,to:a.id,n:'Payment: '+(g.name||'group')};if(from.cur===a.cur)y.amt=r2(owe);else{y.toAmt=r2(owe);y.amt=r2(owe*fxOf(a.cur)/fxOf(from.cur))}y.base=toBase(y.amt,from.id);
       if(isSav(from.id)){if(!fund(g.f))return toast('"'+(g.name||'Group')+'" is paid from '+from.name+': choose which fund pays it.');y.f=g.f}y.id=uid();X.push(y);nPay++}
@@ -986,3 +987,62 @@ Object.assign(acts,{
   async fxBook(d){const r=fxRows().find(r=>r.a.id===d.id);if(!r||Math.abs(r.diff)<1)return;const fid=((ui.fxf||{})[d.id])||r.a.fxFund||(goalFunds().find(x=>/multi|dolar|dólar|usd/i.test(x.name))||{}).id;if(!fund(fid))return toast('Choose the fund that takes the difference.');
     const x={id:uid(),t:'adjust',d:today(),a:r.a.id,amt:0,base:0,fd:r.diff,f:fid,fx:1,n:'Exchange rate '+(r.diff>0?'gain':'loss')+' at '+symOf(C.settings.base)+fmtN(+C.settings.fx,'USD')};
     if(!await putTx(x))return;if(r.a.fxFund!==fid){r.a.fxFund=fid;saveCfg()}const y=clone(x);record('Exchange rate '+(r.diff>0?'gain':'loss'),()=>delTx(y.id),()=>putTx(clone(y)));render();toast(fmt(r.diff)+' recorded in '+fund(fid).name,true)}});
+
+/* ---------- monthly payments: installments (Paguitos, tasa cero) and fixed payments ----------
+   A plan has an amount, the account it is charged to, an optional fund that covers it,
+   the day it is due and how many payments in total (empty = ongoing, like a car loan).
+   Progress = payments made before Moneta + movements posted with this plan. */
+const plan=id=>C.plans.find(p=>p.id===id);
+const planTx=p=>T.filter(x=>x.plan===p.id);
+function planInfo(p,t){t=t||today();const L=planTx(p),paid=(+p.paid0||0)+L.length,total=+p.total||0,m=monthOf(t),thisM0=L.filter(x=>x.d>=m.start&&x.d<=m.end),
+  found=thisM0.length?null:T.find(x=>!x.plan&&x.d>=m.start&&x.d<=m.end&&x.a===p.acc&&(x.t==='expense'||x.t==='transfer')&&Math.abs(x.amt-(+p.amt||0))<1),thisM=found?[found]:thisM0,
+  dim=pd(m.end).getDate(),due=iso(new Date(pd(t).getFullYear(),pd(t).getMonth(),Math.min(+p.day||1,dim))),drafted=Object.entries(D.cards).some(([id,c])=>(c.lines||[]).some(l=>l.plan===p.id)),
+  done=total>0&&paid>=total,left=total>0?Math.max(0,total-paid):null,amt=+p.amt||0;
+  const st=done?'done':thisM.length?'paid':drafted?'drafted':t>due?'late':dayDiff(t,due)<=4?'soon':'later';
+  return{L,paid,total,left,done,due,thisM,found,drafted,st,amt,leftAmt:left!=null?r2(left*amt):null,next:paid+1}}
+function planFlags(t){const F=[];C.plans.forEach(p=>{const i=planInfo(p,t);if(i.st==='late')F.push({lv:'bad',tag:'Late',html:`<b>${esc(p.name)}</b> was due ${nice(i.due)}: ${fmt(i.amt,curOf(p.acc))}`});
+  else if(i.st==='soon')F.push({lv:'warn',tag:'Due',html:`<b>${esc(p.name)}</b> ${i.total?`(${i.next}/${i.total}) `:''}is due ${when(i.due)}: ${fmt(i.amt,curOf(p.acc))}`})});return F}
+function planLineName(p,i){return p.name+(i.total?' ('+i.next+'/'+i.total+')':'')}
+function planCard(p,s){const i=planInfo(p,s.t),a=acc(p.acc)||{},f=fund(p.fund),cu=curOf(p.acc),idx=C.plans.indexOf(p),ed=ui.planEdit===p.id;
+  const lbl={done:['ok','Finished'],paid:['ok',i.thisM.length?'Paid '+nice(i.thisM[0].d)+(i.found?' (found)':''):'Paid'],drafted:['','In drafts'],late:['bad','Late'],soon:['warn','Due '+when(i.due)],later:['','Due '+nice(i.due)]}[i.st];
+  const pct=i.total?Math.min(100,i.paid/i.total*100):0;
+  return`<div class="plan ${i.st}"><div class="pl-top"><div class="pl-n"><b>${esc(p.name)}</b><small>${esc(a.name||'No account')}${f?' · from '+esc(f.name):''}${p.day?' · day '+p.day:''}</small></div>
+  <span class="tag ${lbl[0]}">${lbl[1]}</span><b class="fig pl-a">${fmt(i.amt,cu)}</b></div>
+  ${i.total?`<div class="pl-prog"><div class="bar"><i data-k="pl-${p.id}" data-w="${pct.toFixed(1)}"></i></div><span class="muted small">${i.paid} of ${i.total} paid${i.left?' · '+fmt(i.leftAmt,cu)+' left':''}</span></div>`:`<div class="pl-prog"><span class="muted small">Ongoing · ${i.paid} payment${i.paid===1?'':'s'} recorded</span></div>`}
+  <div class="row-btns pl-btns">${i.done||i.st==='paid'?'':i.drafted?`<button class="btn sm" data-act="goDraft" data-id="${p.acc}">See in drafts</button>`:`<button class="btn sm pri" data-act="planDraft" data-id="${p.id}">Add to drafts</button><button class="btn sm" data-act="planPaid" data-id="${p.id}">Mark paid now</button>`}
+  <button class="link" data-act="planEditT" data-id="${p.id}">${ed?'Close':'Edit'}</button></div>
+  ${ed?planForm(p,idx):''}</div>`}
+function planForm(p,idx){const pre=idx==null?'planNew':'plans.'+idx,bind=k=>idx==null?`data-b="planNew.${k}"`:`data-cfg="plans.${idx}.${k}"`,v=k=>esc(p[k]==null?'':p[k]),id=k=>'pf-'+(idx==null?'new':idx)+'-'+k;
+  return`<div class="form planf"><div class="g2"><label class="f">Name<input id="${id('name')}" type="text" ${bind('name')} value="${v('name')}" placeholder="Surface laptop"></label>
+  <label class="f">Amount each month<input id="${id('amt')}" type="text" inputmode="decimal" ${bind('amt')} value="${v('amt')}" placeholder="113011.90/3"></label></div>
+  <div class="g2"><label class="f">Charged to<select id="${id('acc')}" ${bind('acc')}>${opt('','Choose…',p.acc)}${accOpts(p.acc)}</select></label>
+  <label class="f">Paid from a fund (optional)<select id="${id('fund')}" ${bind('fund')}>${opt('','No fund',p.fund)}${goalFunds().map(f=>opt(f.id,f.name,p.fund)).join('')}</select></label></div>
+  <div class="g2"><label class="f">Category (optional)<select id="${id('cat')}" ${bind('cat')}>${catOpts(p.cat,['bill','expense'])}</select></label>
+  <label class="f">Due day of the month<input id="${id('day')}" type="text" inputmode="numeric" ${bind('day')} value="${v('day')}" placeholder="15"></label></div>
+  <div class="g2"><label class="f">Total payments (empty if ongoing)<input id="${id('total')}" type="text" inputmode="numeric" ${bind('total')} value="${v('total')}" placeholder="12"></label>
+  <label class="f">Already paid before Moneta<input id="${id('paid0')}" type="text" inputmode="numeric" ${bind('paid0')} value="${v('paid0')}" placeholder="0"></label></div>
+  <div class="row-btns">${idx==null?`<button class="btn pri" data-act="planCreate">Add payment</button><button class="btn" data-act="planNewT">Cancel</button>`:`<button class="btn sm danger" data-act="planDel" data-id="${p.id}">${ui.confirm==='plan'+p.id?'Confirm delete':'Delete'}</button>`}</div></div>`}
+function plans(s){const P=C.plans.slice().sort((a,b)=>(+a.day||32)-(+b.day||32)),act=P.filter(p=>!planInfo(p,s.t).done),fin=P.filter(p=>planInfo(p,s.t).done);
+  const tot=act.reduce((t,p)=>t+(+p.amt||0)*fxOf(curOf(p.acc)),0),todo=act.filter(p=>{const st=planInfo(p,s.t).st;return st!=='paid'}).reduce((t,p)=>t+(+p.amt||0)*fxOf(curOf(p.acc)),0),
+    rem=act.reduce((t,p)=>{const i=planInfo(p,s.t);return t+(i.leftAmt||0)*fxOf(curOf(p.acc))},0);
+  const byDay={};act.forEach(p=>{const k=+p.day||0;(byDay[k]=byDay[k]||[]).push(p)});
+  return`<div class="strip"><div class="cell"><div class="l">Every month</div><div class="v">${N('pl-t',tot)}</div><div class="s">${act.length} payment${act.length===1?'':'s'}</div></div>
+  <div class="cell"><div class="l">Still to pay this month</div><div class="v">${N('pl-d',todo)}</div><div class="s">${act.filter(p=>planInfo(p,s.t).st==='paid').length} already paid</div></div>
+  <div class="cell"><div class="l">Left on installments</div><div class="v">${N('pl-r',rem)}</div><div class="s">Until every plan is finished</div></div></div>
+  ${Object.keys(byDay).sort((a,b)=>a-b).map(k=>sec(+k?'Due on the '+k+ordSuf(+k):'No due day',`<span class="aside">${fmt(byDay[k].reduce((t,p)=>t+(+p.amt||0)*fxOf(curOf(p.acc)),0))}</span>`,byDay[k].map(p=>planCard(p,s)).join(''))).join('')||'<p class="muted">Nothing yet. Add your car payment and installments below.</p>'}
+  ${ui.planNew?sec('New monthly payment','',planForm(ui.planNew,null)):`<p><button class="btn" data-act="planNewT">+ New monthly payment</button></p>`}
+  ${fin.length?sec('Finished',`<span class="aside">${fin.length}</span>`,fin.map(p=>planCard(p,s)).join('')):''}`}
+const ordSuf=n=>n%100>=11&&n%100<=13?'th':['th','st','nd','rd'][n%10]||'th';
+Object.assign(acts,{
+  planNewT(){ui.planNew=ui.planNew?null:{name:'',amt:'',acc:'',fund:'',cat:'',day:'',total:'',paid0:''};render();setTimeout(()=>{const e=$('pf-new-name');if(e)e.focus()},30)},
+  planEditT(d){ui.planEdit=ui.planEdit===d.id?'':d.id;render()},
+  planCreate(){const n=ui.planNew;if(!(n.name||'').trim())return toast('Give it a name.');if(!acc(n.acc))return toast('Choose the account it is charged to.');const amt=r2(num(n.amt));if(!(amt>0))return toast('Type the monthly amount.');
+    const p={id:uid(),name:n.name.trim(),amt,acc:n.acc,fund:n.fund||'',cat:n.cat||'',day:+n.day||'',total:+n.total||'',paid0:+n.paid0||0};C.plans.push(p);saveCfg();ui.planNew=null;const y=clone(p);
+    record('New payment '+p.name,()=>{C.plans=C.plans.filter(x=>x.id!==y.id);saveCfg()},()=>{C.plans.push(clone(y));saveCfg()});render();toast(p.name+' added',true)},
+  planDel(d){const p=plan(d.id);if(!p)return;if(ui.confirm!=='plan'+p.id){ui.confirm='plan'+p.id;return render()}ui.confirm='';const i=C.plans.indexOf(p),y=clone(p);C.plans.splice(i,1);saveCfg();ui.planEdit='';
+    record('Delete '+p.name,()=>{C.plans.splice(i,0,clone(y));saveCfg()},()=>{C.plans=C.plans.filter(x=>x.id!==y.id);saveCfg()});render();toast(p.name+' deleted. Its past movements stay.',true)},
+  planDraft(d){const p=plan(d.id),a=p&&acc(p.acc);if(!a)return toast('Choose the account in Edit first.');const i=planInfo(p),undo=snapDrafts(),dr=ensureDraft(a.id);dr.lines=dr.lines.filter(l=>l.n||num(l.amt)>0);
+    dr.lines.push({n:planLineName(p,i),amt:i.amt,k:'out',c:p.cat||'',f:p.fund||'',d:i.due,plan:p.id});saveDr();render();toastU(planLineName(p,i)+' added to '+a.name+' drafts',undo)},
+  async planPaid(d){const p=plan(d.id),a=p&&acc(p.acc);if(!a)return toast('Choose the account in Edit first.');const i=planInfo(p);
+    const x=buildTx(Object.assign(lineForm(a.id,{n:planLineName(p,i),amt:i.amt,k:'out',c:p.cat||'',f:p.fund||'',d:today()<i.due?today():i.due})));if(typeof x==='string')return toast(p.name+': '+x+' Set it in Edit.');x.plan=p.id;x.id=uid();
+    if(!await putTx(x))return;const y=clone(x);record('Paid '+p.name,()=>delTx(y.id),()=>putTx(clone(y)));render();toast(planLineName(p,i)+' recorded on '+a.name,true)}});
