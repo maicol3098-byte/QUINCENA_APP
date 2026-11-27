@@ -137,7 +137,7 @@ async function boot(){document.title=APPNAME;try{const v=localStorage.getItem('q
   catch(e){const b=e.body||{};ui.auth.first=!!b.firstUser;ui.auth.signup=!!b.signup;ui.auth.mode=b.firstUser?'up':'in';if(e.status===0)ui.auth.err='The server cannot be reached. Check your connection.';render()}}
 async function enter(user){me=user;ui.auth.pass='';ui.auth.err='';ui.users=null;shell();route();try{await loadState()}catch(e){fail(e)}
   if(me&&me.mustChange){location.hash='setup';toast('Choose your own password under Your account.')}}
-function initUi(){if(!ui.qa.d)ui.qa.d=today();if(!ui.dd){const p=periodOf(today()),n=dayDiff(p.start,today());ui.dd=n<=3&&addDays(p.start,-1)>=startDate()?addDays(p.start,-1):today()}const first=C.accounts.find(a=>!isCard(a)&&!a.savings)||C.accounts[0];if(first&&!ui.qa.a)ui.qa.a=first.id}
+function initUi(){const lu=lastUsedDate();if(!ui.qa.d)ui.qa.d=lu;if(!ui.dd)ui.dd=lu;const first=C.accounts.find(a=>!isCard(a)&&!a.savings)||C.accounts[0];if(first&&!ui.qa.a)ui.qa.a=first.id}
 
 /* ---------- sign-in screen ---------- */
 function paintAuth(){const a=ui.auth,ae=document.activeElement,fid=ae&&ae.id,ss=ae&&ae.selectionStart,up=a.mode==='up';document.body.classList.remove('desk-open');
@@ -389,12 +389,12 @@ function reconCard(a,s){const id=a.id,d=D.cards[id]||{target:'',lines:[]},L=d.li
   ${bills.length?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;align-items:center"><span class="muted small">Open bills, tap to add:</span>${bills.map(c=>`<button class="btn sm" style="background:var(--paper)" data-act="billLine" data-id="${id}" data-c="${c.id}">${esc(c.name)} ${+c.budget?fmt(+c.budget):''}</button>`).join('')}</div>`:''}
   ${selOn('draft',id)?selBar('draft',id):''}
   ${L.length?`<div class="scroll" style="margin-top:12px"><table style="min-width:700px"><tr><th class="gc"><input type="checkbox" class="rsel" data-act="selAll" data-kind="draft" data-acc="${id}" ${selKey('draft',id)&&ui.sel.keys.length===L.length?'checked':''} aria-label="Select all lines"></th><th style="width:128px">Date</th><th>What</th><th style="width:104px">Amount</th><th style="width:124px">Type</th><th>Category</th><th>Fund</th><th></th></tr>
-  ${L.map((l,i)=>{const k=l.k||'out',role=fundRole(lineForm(id,l)),tr=k!=='out'&&k!=='in',sl=isSel('draft',id,i),fl=ui.flash&&ui.flash.acc===id&&ui.flash.keys.includes(String(i))&&Date.now()-ui.flash.t<900;return`<tr data-row="${i}" data-acc="${id}" class="${sl?'sel':''}${fl?' flash':''}"><td class="gc"><input type="checkbox" class="rsel" data-act="sel" data-kind="draft" data-acc="${id}" data-key="${i}" ${sl?'checked':''} aria-label="Select line"><span class="grip" data-grip="draft" data-acc="${id}" data-key="${i}" title="Drag to move. Hold Ctrl (Option on Mac) to copy. Drop on another account to move it there.">⠿</span></td><td><input id="dl-${id}-${i}-d" type="date" data-dr="${id}.lines.${i}.d" value="${esc(l.d||ui.dd||today())}" max="${today()}" style="padding:7px 8px;border-radius:10px;font-size:13px"></td><td><input id="dl-${id}-${i}-n" type="text" data-dr="${id}.lines.${i}.n" value="${esc(l.n||'')}" placeholder="what was it?" style="min-width:150px"></td><td><input id="dl-${id}-${i}-a" type="text" inputmode="decimal" data-dr="${id}.lines.${i}.amt" data-n="1" value="${esc(l.amt==null?'':l.amt)}"></td>
+  ${groupRows(id,L,(l,i)=>{const k=l.k||'out',role=fundRole(lineForm(id,l)),tr=k!=='out'&&k!=='in',sl=isSel('draft',id,i),fl=ui.flash&&ui.flash.acc===id&&ui.flash.keys.includes(String(i))&&Date.now()-ui.flash.t<900;return`<tr data-row="${i}" data-acc="${id}" data-g="${esc(groupOf(id,l))}" class="${sl?'sel':''}${fl?' flash':''}"><td class="gc"><input type="checkbox" class="rsel" data-act="sel" data-kind="draft" data-acc="${id}" data-key="${i}" ${sl?'checked':''} aria-label="Select line"><span class="grip" data-grip="draft" data-acc="${id}" data-key="${i}" title="Drag to move. Hold Ctrl (Option on Mac) to copy. Drop on another account to move it there.">⠿</span></td><td><input id="dl-${id}-${i}-d" type="date" data-dr="${id}.lines.${i}.d" value="${esc(l.d||ui.dd||today())}" max="${today()}" style="padding:7px 8px;border-radius:10px;font-size:13px"></td><td><input id="dl-${id}-${i}-n" type="text" data-dr="${id}.lines.${i}.n" value="${esc(l.n||'')}" placeholder="what was it?" style="min-width:150px"></td><td><input id="dl-${id}-${i}-a" type="text" inputmode="decimal" data-dr="${id}.lines.${i}.amt" data-n="1" value="${esc(l.amt==null?'':l.amt)}"></td>
   <td><select id="dl-${id}-${i}-k" data-dr="${id}.lines.${i}.k">${opt('out',isCard(a)?'Charge':'Spend',k)}${opt('in',isCard(a)?'Refund':'Income',k)}<optgroup label="Transfer to">${others.map(x=>opt('to:'+x.id,'→ '+x.name,k)).join('')}</optgroup><optgroup label="${isCard(a)?'Payment from':'Transfer from'}">${others.filter(x=>!isCard(x)).map(x=>opt('from:'+x.id,'← '+x.name,k)).join('')}</optgroup></select></td>
   <td>${tr?'':`<select id="dl-${id}-${i}-c" data-dr="${id}.lines.${i}.c">${catOpts(l.c,k==='in'?['income']:['expense','bill'])}</select>`}</td><td>${role?`<select id="dl-${id}-${i}-f" data-dr="${id}.lines.${i}.f">${fundOpts(l.f,role==='tag'?'No':'Choose…')}</select>`:''}</td>
-  <td style="white-space:nowrap"><button class="btn sm" data-act="dupLine" data-id="${id}" data-i="${i}" aria-label="Duplicate line" title="Duplicate">⧉</button> <button class="btn sm" data-act="rmLine" data-id="${id}" data-i="${i}" aria-label="Remove line" title="Remove">×</button></td></tr>`}).join('')}</table></div>
-  <p class="muted small" style="margin:6px 0 0">Drag ⠿ to reorder; hold Ctrl (Option on Mac) as you drop to copy; drop on another account to move lines there. Shift-click selects a range. Ctrl+C, Ctrl+V, Ctrl+D and Delete work on selected lines; Ctrl+Z undoes and Ctrl+Y redoes. Amounts take math: 1500+2300, 3*4500, 90000/2.</p>`:`<p class="muted small" style="margin:10px 0 0">Copied rows paste here with Ctrl+V.</p>`}
-  <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap"><button class="link" data-act="addLine" data-id="${id}">+ Line</button><button class="link" data-act="togglePaste" data-id="${id}">${ui.pasteOpen===id?'Hide paste box':'Paste from the bank'}</button></div>
+  <td style="white-space:nowrap"><button class="btn sm" data-act="dupLine" data-id="${id}" data-i="${i}" aria-label="Duplicate line" title="Duplicate">⧉</button> <button class="btn sm" data-act="rmLine" data-id="${id}" data-i="${i}" aria-label="Remove line" title="Remove">×</button></td></tr>`})}</table></div>
+  <p class="muted small" style="margin:6px 0 0">Drag ⠿ to reorder; hold Ctrl (Option on Mac) as you drop to copy; drop on another account to move lines there. Shift-click selects a range. Ctrl+C, Ctrl+V, Ctrl+D and Delete work on selected lines; Ctrl+Z undoes and Ctrl+Y redoes. Amounts take math: 1500+2300, 3*4500, 90000/2. Use + Group to split lines by who pays them; drag lines onto a group.</p>`:`<p class="muted small" style="margin:10px 0 0">Copied rows paste here with Ctrl+V.</p>`}
+  <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap"><button class="link" data-act="addLine" data-id="${id}">+ Line</button><button class="link" data-act="addGroup" data-id="${id}" title="Split lines by who pays them">+ Group</button><button class="link" data-act="togglePaste" data-id="${id}">${ui.pasteOpen===id?'Hide paste box':'Paste from the bank'}</button></div>
   ${ui.pasteOpen===id?`<div style="margin-top:10px"><textarea id="paste-${id}" data-b="paste.${id}" rows="4" placeholder="Paste rows copied from your bank: one movement per line, with its amount and, if it has one, its date">${esc(ui.paste[id]||'')}</textarea><button class="btn sm" data-act="paste" data-id="${id}" style="margin-top:6px;background:var(--paper)">Turn into lines</button></div>`:''}
   <div class="totals" id="dt-${id}">${draftTotals(id)}</div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><button class="btn pri" data-act="post" data-id="${id}" ${nPost?'':'disabled'}>Post ${nPost||''} line${nPost===1?'':'s'}</button>
@@ -541,6 +541,39 @@ function interestSec(){const ic=intCat(),L=ic?T.filter(x=>x.t==='income'&&x.c===
   ${ids.map(id=>{const a=acc(id);return a?`<div class="row"><div class="t">${esc(a.name)}</div><span class="lead"></span><div class="v">${fmt(by[id]||0,a.cur)}</div></div>`:''}).join('')}
   ${L.length?'':'<p class="muted small">Nothing recorded yet. On Payday, when one of these accounts holds more than your lines add up to, add the difference as interest.</p>'}`)}
 
+/* ---------- groups inside a draft: split lines by who pays them ---------- */
+function dGroups(id){const dr=D.cards[id];return dr&&Array.isArray(dr.groups)?dr.groups:[]}
+function groupOf(id,l){return dGroups(id).some(g=>g.id===l.g)?l.g:''}
+function groupTotal(id,gid){return((D.cards[id]||{}).lines||[]).filter(l=>groupOf(id,l)===gid).reduce((t,l)=>t+lineEff(l),0)}
+function groupRows(id,L,row){const G=dGroups(id);if(!G.length)return L.map(row).join('');
+  const part=(g,gi)=>{const gid=g?g.id:'',idx=L.map((_,i)=>i).filter(i=>groupOf(id,L[i])===gid);if(!g&&!idx.length)return'';return groupHead(id,g,gi,idx)+idx.map(i=>row(L[i],i)).join('')};
+  return part(null,-1)+G.map(part).join('')}
+function groupHead(id,g,gi,idx){const a=acc(id),L=(D.cards[id]||{}).lines||[],tot=idx.reduce((t,i)=>t+lineEff(L[i]),0),show=fmt(Math.abs(tot),a.cur);
+  if(!g)return`<tr class="grp ungrp" data-grp="" data-acc="${id}"><td colspan="8"><div class="grph"><span class="gname muted">Not in a group</span><span class="gtot">${show}</span></div></td></tr>`;
+  const src=acc(g.from),p=`${id}.groups.${gi}`,byFund=!!(g.f&&src&&src.savings),fb=fundBals(),sav=C.accounts.filter(x=>!isCard(x)&&x.savings);
+  const pay=isCard(a)?`<label class="gf">Pay from<select id="dg-${id}-${gi}-pay" data-gpay="${id}|${gi}"><option value="">Not paying yet</option>
+      <optgroup label="Accounts">${C.accounts.filter(x=>!isCard(x)&&!x.savings).map(x=>opt(x.id,x.name,byFund?'':g.from)).join('')}</optgroup>
+      ${C.funds.length&&sav.length?`<optgroup label="Funds">${C.funds.map(f=>opt('fund:'+f.id,f.name+' ('+fmt(fb[f.id]||0)+')',byFund?'fund:'+g.f:'')).join('')}</optgroup>`:''}</select></label>
+      ${byFund?`<label class="gf">held in<select id="dg-${id}-${gi}-from" data-dr="${p}.from">${sav.map(x=>opt(x.id,x.name,g.from)).join('')}</select></label>`:''}`
+    :`<label class="gf">Covered by fund<select id="dg-${id}-${gi}-f" data-dr="${p}.f">${fundOpts(g.f,'No fund')}</select></label>`;
+  const note=isCard(a)&&src&&tot<0?`<span class="gnote">Posting also records a ${show} payment from ${byFund?'the '+esc((fund(g.f)||{}).name||'')+' fund, out of '+esc(src.name):esc(src.name)}${byFund&&(fb[g.f]||0)<-tot*fxOf(a.cur)?' · the fund has less than that':''}</span>`:'';
+  return`<tr class="grp" data-grp="${g.id}" data-acc="${id}"><td colspan="8"><div class="grph"><input id="dg-${id}-${gi}-n" class="gname" type="text" data-dr="${p}.name" value="${esc(g.name||'')}" aria-label="Group name">
+    ${pay}<span class="gtot">${show}</span>${note}<button class="btn sm" data-act="rmGroup" data-id="${id}" data-g="${g.id}" title="Remove the group; its lines stay">Ungroup</button></div></td></tr>`}
+function newGroup(id,keys){const dr=ensureDraft(id);if(!Array.isArray(dr.groups))dr.groups=[];const g={id:uid(),name:'Group '+(dr.groups.length+1),from:'',f:''};dr.groups.push(g);(keys||[]).forEach(k=>{const l=dr.lines[+k];if(l)l.g=g.id});return g}
+function setGroup(id,keys,gid){const dr=ensureDraft(id),undo=snapDrafts();if(gid==='new')gid=newGroup(id,[]).id;
+  keys.forEach(k=>{const l=dr.lines[+k];if(l){if(gid)l.g=gid;else delete l.g}});flash(id,keys);clearSel();saveDr();render();
+  const g=dGroups(id).find(x=>x.id===gid);toastU(plural(keys.length,'line')+(g?' moved to '+(g.name||'the group'):' taken out of their group'),undo)}
+// the date you are most likely to want next: the one on the movement you recorded last
+function lastUsedDate(){let b=null;T.forEach(x=>{if(!b||(x.ts||0)>(b.ts||0))b=x});const d=b&&b.d;return d&&d<=today()?d:today()}
+function nextDate(id,at){const L=((D.cards[id]||{}).lines)||[],prev=at==null?L[L.length-1]:L[Math.min(at,L.length)-1];return(prev&&prev.d)||ui.lastDate||ui.dd||lastUsedDate()}
+document.addEventListener('input',e=>{const el=e.target;if(el.type==='date'&&el.value&&el.value<=today()&&(el.dataset.b==='qa.d'||el.dataset.b==='edit.d'||el.dataset.b==='dd'||(el.dataset.dr&&/\.lines\.\d+\.d$/.test(el.dataset.dr))))ui.lastDate=el.value});
+document.addEventListener('change',e=>{const el=e.target;if(!el.dataset)return;
+  if(el.dataset.gpay!=null){const [id,gi]=el.dataset.gpay.split('|'),g=dGroups(id)[+gi];if(!g)return;const undo=snapDrafts(),v=el.value;
+    if(v.startsWith('fund:')){g.f=v.slice(5);if(!isSav(g.from)){const sv=C.accounts.filter(x=>!isCard(x)&&x.savings),rem=C.settings.fundFrom;g.from=rem&&isSav(rem)?rem:(sv[0]||{}).id||''}}
+    else{g.from=v;g.f=''}
+    saveDr();render();const src=acc(g.from);toastU((g.name||'Group')+(v?' will be paid from '+(g.f?'the '+((fund(g.f)||{}).name||'')+' fund':src.name)+' when you post':' is not being paid yet'),undo);return}
+  if(/^dg-.+-from$/.test(el.id||'')&&isSav(el.value)&&C.settings.fundFrom!==el.value){C.settings.fundFrom=el.value;saveCfg()}});
+
 /* ---------- math in amount fields ---------- */
 let calcBub=null;
 function showCalc(el){const v=el.value;if(!isExpr(v)){hideCalc();return}const r=calc(v.replace(/[-+*/x×÷(]+\s*$/,''));if(!calcBub){calcBub=document.createElement('div');calcBub.className='calcbub';document.body.appendChild(calcBub)}
@@ -579,7 +612,7 @@ function kindName(k){return k==='out'?'Spend':k==='in'?'Income':k.startsWith('to
 function lineText(l){const c=cat(l.c),f=fund(l.f);return[l.d||'',l.n||'',l.amt==null?'':l.amt,kindName(l.k||'out'),c?c.name:'',f?f.name:''].join('\t')}
 function txText(x){const a=acc(x.a),c=cat(x.c);return[x.d,x.n||'',a?a.name:'',c?c.name:x.t==='transfer'?'To '+((acc(x.to)||{}).name||''):x.t,x.t==='expense'?-x.amt:x.amt].join('\t')}
 function txLine(x){if(x.t!=='expense'&&x.t!=='income'&&x.t!=='transfer')return null;return{acc:x.a,l:{n:x.n||'',amt:x.amt,amtf:x.amtf||'',k:x.t==='expense'?'out':x.t==='income'?'in':'to:'+x.to,c:x.t==='transfer'?'':(x.c||''),f:x.f||''}}}
-function fitLine(l,id){l=clone(l);const k=l.k||'out',other=k.includes(':')?k.split(':')[1]:'';if(other&&(other===id||!acc(other)||(k.startsWith('from:')&&isCard(acc(other))))){l.k='out'}if(l.c&&cat(l.c)&&(cat(l.c).kind==='income')!==((l.k||'out')==='in'))l.c='';return l}
+function fitLine(l,id){l=clone(l);if(l.g&&!dGroups(id).some(g=>g.id===l.g))delete l.g;const k=l.k||'out',other=k.includes(':')?k.split(':')[1]:'';if(other&&(other===id||!acc(other)||(k.startsWith('from:')&&isCard(acc(other))))){l.k='out'}if(l.c&&cat(l.c)&&(cat(l.c).kind==='income')!==((l.k||'out')==='in'))l.c='';return l}
 async function pasteTx(){const ids=await dupTxList(ui.clip.tx);setSel('tx','',ids);render();toastU(plural(ids.length,'movement')+' pasted',async()=>{for(const id of ids)await delTx(id)},async()=>{for(const c of ids.made)await putTx(clone(c))})}
 function buildClip(){if(ui.sel.kind==='draft'){const L=selLines();return L.length?{text:L.map(lineText).join('\n'),items:L.map(l=>({acc:ui.sel.acc,l:clone(l)}))}:null}
   if(ui.sel.kind==='tx'){const X=selTx();if(!X.length)return null;return{text:X.map(txText).join('\n'),items:X.map(txLine).filter(Boolean),tx:X.map(clone)}}return null}
@@ -594,7 +627,7 @@ async function runRedo(){if(histBusy)return;const h=REDO.pop();if(!h)return toas
 function flash(acc,keys){ui.flash={acc,keys:keys.map(String),t:Date.now()}}
 const plural=(n,w)=>n+' '+w+(n===1?'':'s');
 function focusLine(id,i,f){setTimeout(()=>{const el=$('dl-'+id+'-'+i+'-'+f);if(el){el.focus();if(el.select)el.select()}},60)}
-function insertLines(id,at,lines,replaceBlank){const undo=snapDrafts(),dr=ensureDraft(id);if(at==null||at>dr.lines.length)at=dr.lines.length;
+function insertLines(id,at,lines,replaceBlank){const undo=snapDrafts(),dr=ensureDraft(id);if(at==null||at>dr.lines.length)at=dr.lines.length;const dd0=nextDate(id,at);lines.forEach(l=>{if(!l.d)l.d=dd0});
   if(replaceBlank&&dr.lines[at]&&!dr.lines[at].n&&!(num(dr.lines[at].amt)>0))dr.lines.splice(at,1);
   dr.lines.splice(at,0,...lines);const keys=lines.map((_,j)=>at+j);setSel('draft',id,keys);flash(id,keys);saveDr();return undo}
 function pasteInto(id,at,text,replaceBlank){let lines;const c=ui.clip;
@@ -603,19 +636,19 @@ function pasteInto(id,at,text,replaceBlank){let lines;const c=ui.clip;
   if(!lines.length)return toast('Nothing to paste: no amounts found.');
   if(ui.openAcc!==id){ui.openAcc=id;ui.openAt=Date.now()}
   const undo=insertLines(id,at,lines,replaceBlank);render();toastU(plural(lines.length,'line')+' pasted into '+acc(id).name,undo)}
-function reorderLines(id,keys,to,copy){const dr=ensureDraft(id),idx=keys.map(Number).sort((a,b)=>a-b).filter(i=>dr.lines[i]);if(!idx.length)return;
-  if(!copy&&idx.length===1&&(to===idx[0]||to===idx[0]+1))return render();
-  const undo=snapDrafts(),picked=idx.map(i=>clone(dr.lines[i]));let at=to;
+function reorderLines(id,keys,to,copy,g){const dr=ensureDraft(id),idx=keys.map(Number).sort((a,b)=>a-b).filter(i=>dr.lines[i]);if(!idx.length)return;
+  const sameG=g==null||idx.every(i=>groupOf(id,dr.lines[i])===(g||''));if(!copy&&sameG&&idx.length===1&&(to===idx[0]||to===idx[0]+1))return render();
+  const undo=snapDrafts(),picked=idx.map(i=>clone(dr.lines[i]));if(g!=null)picked.forEach(l=>{if(g)l.g=g;else delete l.g});let at=to;
   if(!copy){dr.lines=dr.lines.filter((_,i)=>!idx.includes(i));at=to-idx.filter(i=>i<to).length}
   dr.lines.splice(at,0,...picked);const nk=picked.map((_,j)=>at+j);setSel('draft',id,nk);flash(id,nk);saveDr();render();
   toastU(copy?plural(picked.length,'line')+' copied':plural(picked.length,'line')+' moved',undo)}
 function moveLinesTo(from,keys,to,copy){const src=ensureDraft(from),idx=keys.map(Number).sort((a,b)=>a-b).filter(i=>src.lines[i]);if(!idx.length||!acc(to))return;
-  const undo=snapDrafts(),picked=idx.map(i=>fitLine(src.lines[i],to)),dst=ensureDraft(to);dst.lines=dst.lines.filter(l=>l.n||num(l.amt)>0).concat(picked);
+  const undo=snapDrafts(),picked=idx.map(i=>{const l=fitLine(src.lines[i],to);delete l.g;return l}),dst=ensureDraft(to);dst.lines=dst.lines.filter(l=>l.n||num(l.amt)>0).concat(picked);
   if(!copy)src.lines=src.lines.filter((_,i)=>!idx.includes(i));clearSel();saveDr();render();toastU(plural(picked.length,'line')+(copy?' copied to ':' moved to ')+acc(to).name,undo)}
 async function dupTxList(X){const ids=[],made=[];for(const x of X){const c=clone(x);delete c.id;delete c.src;c.id=uid();const id=await putTx(c);if(!id)break;ids.push(id);made.push(clone(c))}
   ui.freshSet={ids,t:Date.now()};ids.made=made;return ids}
 function bulkSet(f,v){if(!v)return render();
-  if(ui.sel.kind==='draft'){const id=ui.sel.acc,keys=ui.sel.keys.slice();if(f==='m')return moveLinesTo(id,keys,v.slice(3),v.startsWith('cp:'));
+  if(ui.sel.kind==='draft'){const id=ui.sel.acc,keys=ui.sel.keys.slice();if(f==='m')return moveLinesTo(id,keys,v.slice(3),v.startsWith('cp:'));if(f==='g')return setGroup(id,keys,v==='-'?'':v);
     const undo=snapDrafts(),L=selLines();L.forEach(l=>{const k=l.k||'out';if(f==='c'){const c=cat(v);if(c&&(c.kind==='income')===(k==='in')&&!k.includes(':'))l.c=v}else if(f==='f')l.f=v==='-'?'':v;else if(f==='d')l.d=v});
     flash(id,keys);saveDr();render();return toastU(plural(L.length,'line')+' updated',undo)}
   if(ui.sel.kind==='tx'&&f==='c'){const c=cat(v),X=selTx().filter(x=>(x.t==='expense'&&c.kind!=='income')||(x.t==='income'&&c.kind==='income')),old=X.map(clone);
@@ -628,6 +661,7 @@ function selBar(kind,id){const others=C.accounts.filter(x=>x.id!==id);
     <select id="bk-c" data-bulk="c" aria-label="Set category">${catOpts('',['expense','bill','income']).replace('>Choose…<','>Set category…<')}</select>
     <select id="bk-f" data-bulk="f" aria-label="Set fund"><option value="">Set fund…</option>${C.funds.map(f=>opt(f.id,f.name)).join('')}<option value="-">No fund</option></select>
     <input id="bk-d" type="date" data-bulk="d" max="${today()}" aria-label="Set date" title="Set date">
+    <select id="bk-g" data-bulk="g" aria-label="Group"><option value="">Group…</option><option value="new">New group</option>${dGroups(id).map(g=>opt(g.id,g.name||'Group')).join('')}${dGroups(id).length?'<option value="-">No group</option>':''}</select>
     <select id="bk-m" data-bulk="m" aria-label="Move or copy to another account"><option value="">Move or copy to…</option><optgroup label="Move to">${others.map(x=>opt('mv:'+x.id,x.name)).join('')}</optgroup><optgroup label="Copy to">${others.map(x=>opt('cp:'+x.id,x.name)).join('')}</optgroup></select>
     <button class="btn sm" data-act="selDel" title="Delete">Delete</button><button class="selx" data-act="selClear" aria-label="Clear selection" title="Esc">×</button></div>`}
   const X=selTx();let out=0,inc=0;X.forEach(x=>{if(x.t==='expense')out+=x.base;if(x.t==='income')inc+=x.base});
@@ -647,18 +681,20 @@ function moveDrag(x,y){const g=drag.ghost;g.innerHTML=dragLabel()+(drag.kind==='
   g.style.transform=`translate(${x+14}px,${y+12}px) rotate(-1.5deg)`;
   if(y<70)window.scrollBy(0,-14);else if(y>innerHeight-70)window.scrollBy(0,14);
   const el=document.elementFromPoint(x,y);drag.target=null;drag.line.hidden=true;let hl=null;
-  if(drag.kind==='draft'&&el){const row=el.closest('tr[data-row]'),hdr=el.closest('[data-drop-acc]'),body=el.closest('.accbody');
-    if(row&&row.dataset.acc===drag.acc){const r=row.getBoundingClientRect(),after=y>r.top+r.height/2;drag.target={type:'pos',idx:+row.dataset.row+(after?1:0)};Object.assign(drag.line.style,{left:r.left+'px',width:r.width+'px',top:((after?r.bottom:r.top)-1)+'px'});drag.line.hidden=false}
+  if(drag.kind==='draft'&&el){const row=el.closest('tr[data-row]'),hdr=el.closest('[data-drop-acc]'),body=el.closest('.accbody'),gh=el.closest('tr[data-grp]');
+    if(gh&&gh.dataset.acc===drag.acc){hl=gh;drag.target={type:'grp',g:gh.dataset.grp}}
+    else if(row&&row.dataset.acc===drag.acc){const r=row.getBoundingClientRect(),after=y>r.top+r.height/2;drag.target={type:'pos',idx:+row.dataset.row+(after?1:0),g:row.dataset.g};Object.assign(drag.line.style,{left:r.left+'px',width:r.width+'px',top:((after?r.bottom:r.top)-1)+'px'});drag.line.hidden=false}
     else if(hdr&&hdr.dataset.dropAcc!==drag.acc){hl=hdr;drag.target={type:'acc',id:hdr.dataset.dropAcc}}
     else if(body&&body.querySelector(`tr[data-acc="${drag.acc}"]`)){const rows=body.querySelectorAll(`tr[data-acc="${drag.acc}"][data-row]`),last=rows[rows.length-1],r=last.getBoundingClientRect();if(y>r.bottom){drag.target={type:'pos',idx:rows.length};Object.assign(drag.line.style,{left:r.left+'px',width:r.width+'px',top:(r.bottom-1)+'px'});drag.line.hidden=false}}}
   if(drag.kind==='tx'&&el&&el.closest('#desk')){hl=$('deskIn');drag.target={type:'slip'}}
   hilite(hl)}
 function endDrag(d){if(d.hl)d.hl.classList.remove('droptarget');d.ghost.remove();d.line.remove();document.body.classList.remove('dragging');document.querySelectorAll('.dragsrc').forEach(r=>r.classList.remove('dragsrc'));
   const t=d.target;
-  if(d.kind==='draft'&&t&&t.type==='pos')return reorderLines(d.acc,d.keys,t.idx,d.copy);
+  if(d.kind==='draft'&&t&&t.type==='grp')return d.copy?reorderLines(d.acc,d.keys,((D.cards[d.acc]||{}).lines||[]).length,true,t.g):setGroup(d.acc,d.keys,t.g);
+  if(d.kind==='draft'&&t&&t.type==='pos')return reorderLines(d.acc,d.keys,t.idx,d.copy,t.g);
   if(d.kind==='draft'&&t&&t.type==='acc')return moveLinesTo(d.acc,d.keys,t.id,d.copy);
-  if(d.kind==='tx'&&t&&t.type==='slip'){const x=T.find(y=>y.id===d.keys[0]);if(x){ui.qa=Object.assign(blank(),{t:x.t==='adjust'?'expense':x.t,amt:String(x.amt),amtf:x.amtf||'',a:x.a||ui.qa.a,to:x.to||'',toAmt:x.toAmt!=null?String(x.toAmt):'',c:x.c||'',f:x.f||'',ff:x.ff||'',d:today(),n:x.n||''});setDesk(true,true);
-      return toast(d.keys.length>1?'The first one is in the Add panel. Use Copy to drafts to bring several.':'Copied into the Add panel, dated today. Change what you need and press Add.')}}
+  if(d.kind==='tx'&&t&&t.type==='slip'){const x=T.find(y=>y.id===d.keys[0]);if(x){ui.qa=Object.assign(blank(),{t:x.t==='adjust'?'expense':x.t,amt:String(x.amt),amtf:x.amtf||'',a:x.a||ui.qa.a,to:x.to||'',toAmt:x.toAmt!=null?String(x.toAmt):'',c:x.c||'',f:x.f||'',ff:x.ff||'',d:ui.lastDate||lastUsedDate(),n:x.n||''});setDesk(true,true);
+      return toast(d.keys.length>1?'The first one is in the Add panel. Use Copy to drafts to bring several.':'Copied into the Add panel with your last date. Change what you need and press Add.')}}
   if(d.opened){$('shell').classList.remove('open');document.body.classList.remove('desk-open')}
   render()}
 document.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest('[data-grip]');if(!g||e.button>0)return;e.preventDefault();
@@ -702,7 +738,7 @@ const acts={
   span(d){const r=d.v==='all'?{start:'',end:''}:d.v==='month'?monthOf(today()):periodOf(today());ui.filter.from=r.start;ui.filter.to=r.end;render()},
   set(d){setPath(ui,d.path,d.val);render()},
   toggleDesk(){setDesk(!deskOpen(),true)},
-  async addTx(){const x=buildTx(ui.qa);if(typeof x==='string')return toast(x);x.id=uid();const id=await putTx(x);if(!id)return;{const y=clone(x);record('Add movement',()=>delTx(id),()=>putTx(clone(y)))}ui.recent.unshift(id);ui.fresh={id,t:Date.now()};ui.qa.amt='';ui.qa.amtf='';ui.qa.n='';ui.qa.toAmt='';render();const el=$('qa-amt');if(el)el.focus()},
+  async addTx(){const x=buildTx(ui.qa);if(typeof x==='string')return toast(x);x.id=uid();const id=await putTx(x);if(!id)return;ui.lastDate=x.d;{const y=clone(x);record('Add movement',()=>delTx(id),()=>putTx(clone(y)))}ui.recent.unshift(id);ui.fresh={id,t:Date.now()};ui.qa.amt='';ui.qa.amtf='';ui.qa.n='';ui.qa.toAmt='';render();const el=$('qa-amt');if(el)el.focus()},
   edit(d){const x=T.find(y=>y.id===d.id);if(!x)return;ui.confirm='';ui.edit={id:x.id,t:x.t,amt:String(x.amt),amtf:x.amtf||'',amtRaw:x.amt,a:x.a||'',to:x.to||'',toAmt:x.toAmt!=null?String(x.toAmt):'',c:x.c||'',f:x.f||'',ff:x.ff||'',d:x.d,n:x.n||''};render()},
   closeEdit(d,el,e){if(!d.force&&e&&e.target.closest('[data-stop]'))return;ui.edit=null;render()},
   async saveEdit(){const x=buildTx(ui.edit);if(typeof x==='string')return toast(x);x.id=ui.edit.id;const o=T.find(y=>y.id===x.id);if(o&&o.src)x.src=o.src;if(o&&o.fd!=null&&x.f)x.fd=(o.fd<0?-1:1)*Math.abs(x.t==='transfer'&&x.toAmt!=null?x.toAmt*fxOf(curOf(x.to)):x.base);ui.edit=null;const o0=o?clone(o):null;await putTx(x);if(o0){const y=clone(x);record('Edit movement',()=>putTx(clone(o0)),()=>putTx(clone(y)))}render()},
@@ -744,16 +780,21 @@ const acts={
   openAcc(d){if(ui.sel.kind==='draft')clearSel();ui.openAcc=ui.openAcc===d.id?'':d.id;ui.openAt=Date.now();ui.confirm='';render()},
   togglePaste(d){ui.pasteOpen=ui.pasteOpen===d.id?'':d.id;render();if(ui.pasteOpen)setTimeout(()=>{const el=$('paste-'+d.id);if(el)el.focus()},60)},
   paste(d){const L=parsePaste(ui.paste[d.id]);if(!L.length)return toast('No amounts found in what you pasted.');L.forEach(applyMemo);const dr=ensureDraft(d.id);dr.lines=dr.lines.filter(l=>l.n||num(l.amt)>0).concat(L);ui.paste[d.id]='';ui.pasteOpen='';saveDr();render();toast(L.length+' line'+(L.length>1?'s':'')+' added. Check the types and categories.')},
-  billLine(d){const c=cat(d.c);if(!c)return;const dr=ensureDraft(d.id);dr.lines=dr.lines.filter(l=>l.n||num(l.amt)>0);dr.lines.push({n:c.name,amt:+c.budget||'',k:'out',c:c.id,f:''});saveDr();render()},
+  billLine(d){const c=cat(d.c);if(!c)return;const dr=ensureDraft(d.id);dr.lines=dr.lines.filter(l=>l.n||num(l.amt)>0);dr.lines.push({n:c.name,amt:+c.budget||'',k:'out',c:c.id,f:'',d:nextDate(d.id)});saveDr();render()},
   checked(d){const a=acc(d.id);if(a){a.checked=today();saveCfg();render();toast(a.name+' marked as checked')}},
   async adjust(d){const a=acc(d.id),diff=draftDiff(d.id,balances());if(!a||!diff)return;if(!await putTx({t:'adjust',d:ui.dd||today(),a:a.id,amt:diff,base:toBase(diff,a.id),n:'Balance correction'}))return;a.checked=today();saveCfg();render();toast('Correction recorded on '+a.name)},
-  addLine(d){ensureDraft(d.id).lines.push({n:'',amt:'',c:'',f:'',k:'out'});saveDr();render();const i=D.cards[d.id].lines.length-1;setTimeout(()=>{const el=$('dl-'+d.id+'-'+i+'-n');if(el)el.focus()},60)},
+  addGroup(d){const undo=snapDrafts(),keys=selOn('draft',d.id)?ui.sel.keys.slice():[];const g=newGroup(d.id,keys);clearSel();saveDr();render();toastU((g.name)+' added'+(keys.length?' with '+plural(keys.length,'line'):'. Drag lines onto it.'),undo);setTimeout(()=>{const el=$('dg-'+d.id+'-'+(dGroups(d.id).length-1)+'-n');if(el){el.focus();el.select()}},80)},
+  rmGroup(d){const dr=ensureDraft(d.id),undo=snapDrafts();dr.groups=dGroups(d.id).filter(g=>g.id!==d.g);dr.lines.forEach(l=>{if(l.g===d.g)delete l.g});saveDr();render();toastU('Group removed; its lines stay',undo)},
+  addLine(d){const nl={n:'',amt:'',c:'',f:'',k:'out',d:nextDate(d.id)};ensureDraft(d.id).lines.push(nl);saveDr();render();const i=D.cards[d.id].lines.length-1;setTimeout(()=>{const el=$('dl-'+d.id+'-'+i+'-n');if(el)el.focus()},60)},
   rmLine(d){ensureDraft(d.id).lines.splice(+d.i,1);saveDr();render()},
-  async post(d){if(ui.busy)return;const a=acc(d.id),dr=ensureDraft(d.id),L=dr.lines.filter(l=>num(l.amt)>0);if(!L.length)return;const X=[];
-    for(const l of L){const x=buildTx(lineForm(d.id,l));if(typeof x==='string')return toast('"'+(l.n||fmt(num(l.amt),a.cur))+'": '+x);x.id=uid();X.push(x)}
+  async post(d){if(ui.busy)return;const a=acc(d.id),dr=ensureDraft(d.id),L=dr.lines.filter(l=>num(l.amt)>0);if(!L.length)return;const X=[],G=dGroups(d.id),gOf=l=>G.find(g=>g.id===l.g);
+    for(const l0 of L){const g=gOf(l0),l=clone(l0);if(g&&g.f&&!l.f&&(!isCard(a)||isSav(g.from)))l.f=g.f;const x=buildTx(lineForm(d.id,l));if(typeof x==='string')return toast('"'+(l.n||fmt(num(l.amt),a.cur))+'": '+x);x.id=uid();X.push(x)}
+    let nPay=0;if(isCard(a))for(const g of G){const from=acc(g.from);if(!from)continue;const owe=-L.filter(l=>l.g===g.id).reduce((t,l)=>t+lineEff(l),0);if(!(owe>0))continue;
+      const y={t:'transfer',d:ui.dd||today(),a:from.id,to:a.id,n:'Payment: '+(g.name||'group')};if(from.cur===a.cur)y.amt=r2(owe);else{y.toAmt=r2(owe);y.amt=r2(owe*fxOf(a.cur)/fxOf(from.cur))}y.base=toBase(y.amt,from.id);
+      if(isSav(from.id)){if(!fund(g.f))return toast('"'+(g.name||'Group')+'" is paid from '+from.name+': choose which fund pays it.');y.f=g.f}y.id=uid();X.push(y);nPay++}
     const dBefore=clone(D);
     const df=draftDiff(d.id,balances()),ic=intCat();if(ic){const il=L.find(l=>l.c===ic.id&&l.f);if(il&&a.intFund!==il.f){a.intFund=il.f;saveCfg()}}ui.busy=true;render();try{for(const x of X)if(!await putTx(x))return}finally{ui.busy=false}
-    dr.lines=dr.lines.filter(l=>!(num(l.amt)>0)&&l.n);saveDr();{const dA=clone(D),XX=X.map(clone);record('Post '+plural(X.length,'line'),async()=>{for(const x of XX)await delTx(x.id);D=clone(dBefore);saveDr()},async()=>{for(const x of XX)await putTx(clone(x));D=clone(dA);saveDr()})}if(df!=null&&Math.abs(df)<1){a.checked=today();saveCfg()}render();toast(X.length+' line'+(X.length>1?'s':'')+' posted to '+a.name+(df!=null&&Math.abs(df)<1?'. It matches the bank.':''),true)},
+    dr.lines=dr.lines.filter(l=>!(num(l.amt)>0)&&l.n);if(G.length)dr.groups=G.filter(g=>dr.lines.some(l=>l.g===g.id));saveDr();{const dA=clone(D),XX=X.map(clone);record('Post '+plural(X.length,'line'),async()=>{for(const x of XX)await delTx(x.id);D=clone(dBefore);saveDr()},async()=>{for(const x of XX)await putTx(clone(x));D=clone(dA);saveDr()})}if(df!=null&&Math.abs(df)<1){a.checked=today();saveCfg()}render();toast(plural(L.length,'line')+(nPay?' and '+plural(nPay,'payment'):'')+' posted to '+a.name+(df!=null&&Math.abs(df)<1?'. It matches the bank.':''),true)},
   async payCard(d){const a=acc(d.id),p=ui.pay[d.id]||{},owed=-balances()[d.id],amt=num(p.amt!=null?p.amt:owed),from=acc(p.from)||acc(a.payFrom)||C.accounts.find(x=>!isCard(x)&&!x.savings);if(!(amt>0))return toast('Enter the amount you paid.');if(!from)return toast('Choose the account you paid from.');
     const x={t:'transfer',d:ui.dd||today(),a:from.id,to:a.id,n:'Card payment'};if(from.cur===a.cur)x.amt=r2(amt);else{x.toAmt=r2(amt);x.amt=r2(amt*fxOf(a.cur)/fxOf(from.cur))}x.base=toBase(x.amt,from.id);if(isSav(from.id)){if(!fund(p.f))return toast('Choose which fund pays this card.');x.f=p.f}
     if(await putTx(x)){delete ui.pay[d.id];if(a.payFrom!==from.id){a.payFrom=from.id;saveCfg()}const dr=D.cards[d.id];if(dr&&dr.target!==''&&dr.target!=null){const left=r2(num(dr.target)-amt);dr.target=left>=1?left:'';saveDr()}render();toast('Payment recorded for '+a.name)}},
@@ -762,7 +803,7 @@ const acts={
     toast(n+' transfer'+(n===1?'':'s')+' into '+v.to.name+' recorded')},
   goDraft(d){clearSel();ui.openAcc=d.id;ui.openAt=Date.now();acts.go({v:'drafts'})},
   pickAcc(d){if(ui.openAcc===d.id)return;clearSel();ui.openAcc=d.id;ui.openAt=Date.now();ui.confirm='';render()},
-  payBill(d){const c=cat(d.id);ui.qa=Object.assign(blank(),{t:'expense',c:c.id,amt:String(+c.budget||''),a:ui.qa.a,d:today(),n:c.name});setDesk(true,true)},
+  payBill(d){const c=cat(d.id);ui.qa=Object.assign(blank(),{t:'expense',c:c.id,amt:String(+c.budget||''),a:ui.qa.a,d:ui.lastDate||lastUsedDate(),n:c.name});setDesk(true,true)},
   addRow(d){if(d.k==='accounts')C.accounts.push({id:uid(),name:'New account',kind:'bank',cur:C.settings.base,open:0});else if(d.k==='funds')C.funds.push({id:uid(),name:'New fund',goal:'',open:0,monthly:''});else C.cats.push({id:uid(),name:'New',kind:d.kind,budget:''});saveCfg();render()},
   del(d){const k=d.k,i=+d.i,it=C[k][i];if(!it)return;const used=T.filter(x=>k==='accounts'?x.a===it.id||x.to===it.id:k==='funds'?x.f===it.id||x.ff===it.id:x.c===it.id).length;if(used)return toast('"'+it.name+'" is used by '+used+' movement'+(used>1?'s':'')+'. Delete or change those first.');
     if(ui.confirm!==k+i){ui.confirm=k+i;return render()}ui.confirm='';C[k].splice(i,1);saveCfg();render()},
