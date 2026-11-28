@@ -351,6 +351,7 @@ function home(s){if(!C.accounts.length||C.settings.fresh)return gettingStarted()
   ${ui.off===0&&feat('advice')?'':sec('Needs attention',`<span class="aside">${F.filter(f=>f.lv==='bad'||f.lv==='warn').length||'nothing'} to resolve</span>`,flagRows||'<div class="flag ok"><span class="stamp">Clear</span><span>No budget, card or bill needs you right now.</span></div>')}
   ${sec('Budgets','<span class="aside">the mark shows an even pace for today</span>',(exp.map(c=>barRow('b-'+c.id,c.name,s.sp.m[c.id]||0,budgetOf(c),s.elapsed)).join('')||'<p class="muted">Add spending categories in Setup.</p>')+(s.sp.m['']?barRow('b-none','Uncategorized',s.sp.m[''],0,null):''))}
   ${feat('pace')?sec('Spending against budget',`<span class="aside">${lab}</span>`,paceChart(s)):''}
+  ${trendsSec(s)}
   <div class="grid2">
   ${feat('monthly')||!bills.length?'':sec('Bills this month',`<span class="aside">${fmt(billPaid)} of ${fmt(billTot)}</span>`,`<div class="bills">${bills.map(c=>`<div class="${paid[c.id]?'done':''}" title="${fmt(+c.budget||0)}${c.due?' · due day '+c.due:''}"><span class="box">${paid[c.id]?'✓':''}</span>${esc(c.name)}</div>`).join('')||'<span class="muted">No bills yet.</span>'}</div>`)}
   ${!visAccs().some(isCard)?'':sec('Cards',feat('payday')?'<button class="link sp" data-act="go" data-v="payday">Check-in</button>':'',visAccs().filter(isCard).map(a=>{const o=-s.bal[a.id],cut=nextDay(a.cut,s.t),pay=nextDay(a.pay,s.t),dr=draftSum(a.id);
@@ -378,6 +379,41 @@ function paceChart(s){const n=Math.max(1,s.len),by={};
   <div class="pbar" role="img" aria-label="${fmt(spent)} spent of ${fmt(s.budget)}"><i class="${spent>s.budget?'neg':''}" style="width:${Math.min(100,s.budget?spent/s.budget*100:0)}%"></i>${s.past?'':`<em style="left:${Math.min(100,paceNow/(s.budget||1)*100)}%" title="Even pace by today"></em>`}</div>
   <div class="pdays"><div class="pline" style="bottom:${pct(daily)}%"><span>even share ${fmt(daily)}/day</span></div>${bars}</div>
   <div class="paxis"><span>${nice(s.r.start)}</span><span class="muted">each bar is one day’s spending (bills and fund-covered spends not included)</span><span>${nice(s.r.end)}</span></div>`}
+
+/* ---------- trends: small charts that each answer one question ---------- */
+const kfmt=v=>{const a=Math.abs(v),sg=v<0?'−':'',sy=(SYM[C.settings.base]||'').trim();return sg+sy+(a>=1e6?parseFloat((a/1e6).toFixed(a>=1e8?0:2))+'M':a>=1e3?Math.round(a/1e3)+'k':Math.round(a))};
+// HTML bars (text never stretches). items: {label,v,ref,cls,tip}
+function barChart(items,o){o=o||{};const top=Math.max(1,...items.map(x=>Math.max(x.v||0,x.ref||0,(x.v2||0))))*1.08;
+  return`<div class="tc"><div class="tbars">${items.map(x=>`<div class="tb" title="${esc(x.tip||'')}"><div class="tbv">${x.v?kfmt(x.v):''}</div><div class="tbcol">${x.v2!=null?`<i class="b2" style="height:${x.v2/top*100}%"></i>`:''}<i class="${x.cls||''}" style="height:${(x.v||0)/top*100}%"></i>${x.ref?`<b class="tref" style="bottom:${x.ref/top*100}%"></b>`:''}</div><div class="tbl">${esc(x.label)}</div></div>`).join('')}</div>
+  ${o.legend?`<div class="tleg">${o.legend}</div>`:''}</div>`}
+// Lines drawn in SVG that stretches; labels and grid are HTML so they stay readable. series: {pts:[v|null], cls, dash}
+function lineChart(series,o){const n=Math.max(2,...series.map(x=>x.pts.length)),all=series.flatMap(x=>x.pts).filter(v=>v!=null);
+  let lo=Math.min(0,...all),hi=Math.max(1,...all);if(o.fit){const a=Math.min(...all),b=Math.max(...all),sp=(b-a)||Math.abs(b)*.1||1;lo=a-sp*.6;hi=b+sp*.2}const pad=(hi-lo)*.08||1;hi+=pad;if(lo<0)lo-=pad;
+  const X=i=>i/(n-1)*100,Y=v=>100-(v-lo)/(hi-lo)*100,grid=[hi-pad,(hi-pad+lo)/2,lo].map(v=>`<div class="tg" style="top:${Y(v)}%"><span>${kfmt(v)}</span></div>`).join('');
+  const path=x=>{let d='',pen=false;x.pts.forEach((v,i)=>{if(v==null){pen=false;return}d+=(pen?'L':'M')+X(i).toFixed(2)+','+Y(v).toFixed(2)+' ';pen=true});return d};
+  const ends=series.map(x=>{let k=x.pts.length-1;while(k>=0&&x.pts[k]==null)k--;return k<0?'':`<div class="tdot ${x.cls}${X(k)>75?' end':''}" style="left:${X(k)}%;top:${Y(x.pts[k])}%"><span>${x.endLabel||kfmt(x.pts[k])}</span></div>`}).join('');
+  return`<div class="tc"><div class="tline">${grid}<svg viewBox="0 0 100 100" preserveAspectRatio="none">${series.map(x=>`<path d="${path(x)}" class="${x.cls}${x.dash?' dash':''}" vector-effect="non-scaling-stroke"/>`).join('')}</svg>${ends}</div>
+  <div class="tx"><span>${esc(o.x0||'')}</span><span>${esc(o.x1||'')}</span></div>${o.legend?`<div class="tleg">${o.legend}</div>`:''}</div>`}
+const lg=(cls,t)=>`<span class="lg ${cls}"></span>${t}`;
+function dayToDay(r){const by={};T.forEach(x=>{if(x.t==='expense'&&inR(x,r)&&!x.f&&!x.plan&&((cat(x.c)||{}).kind||'expense')==='expense')by[x.d]=(by[x.d]||0)+x.base});return by}
+function trendsSec(s){if(!T.length)return'';const k=ui.trend||'vs',PWs=PW();const tabs=[['vs','This vs last'],['periods','Each '+PWs.toLowerCase()],['flow','Money in and out'],feat('funds')&&['saved','Savings']].filter(Boolean);
+  let body='',note='';
+  if(k==='vs'){const r=s.r,pr=periodOf(addDays(r.start,-1)),n=Math.max(dayDiff(r.start,r.end),dayDiff(pr.start,pr.end))+1,a=dayToDay(r),b=dayToDay(pr);
+    const cum=(st,end,by,stop)=>{let c=0;return Array.from({length:n},(_,i)=>{const d=addDays(st,i);if(d>end||(stop&&d>stop))return null;c+=by[d]||0;return c})};
+    const cur=cum(r.start,r.end,a,s.past?null:s.t),prev=cum(pr.start,pr.end,b),day=s.done-1,lastAt=prev[Math.min(day,n-1)]||0,nowV=cur[day]||0;
+    body=lineChart([{pts:prev,cls:'s2'},{pts:Array.from({length:n},(_,i)=>s.budget*(i+1)/n),cls:'s3',dash:1,endLabel:'budget '+kfmt(s.budget)},{pts:cur,cls:'s1'}],{x0:'day 1',x1:'day '+n,legend:lg('s1','This '+PWs.toLowerCase())+lg('s2','Last '+PWs.toLowerCase()+' ('+nice(pr.start)+' – '+nice(pr.end)+')')+lg('s3 dash','Even pace to budget')});
+    note=s.past?'':nowV<=lastAt?`By day ${day+1} you’ve spent <b>${fmt(Math.round(lastAt-nowV))}</b> less than at the same point last ${esc(PWs.toLowerCase())}.`:`By day ${day+1} you’ve spent <b class="neg">${fmt(Math.round(nowV-lastAt))}</b> more than at the same point last ${esc(PWs.toLowerCase())}.`}
+  else if(k==='periods'){const L=[];for(let i=7;i>=0;i--){const st=stats(-i);if(st.r.end<startDate())continue;L.push({label:nice(st.r.start),v:st.used,ref:st.budget,cls:st.used>st.budget&&st.budget?'over':'',tip:`${nice(st.r.start)} – ${nice(st.r.end)}: ${fmt(st.used)} spent of ${fmt(st.budget)}${i===0?' (so far)':''}`})}
+    body=barChart(L,{legend:lg('s1','Day-to-day spending')+lg('over','Over budget')+lg('ref','Budget')});const done=L.slice(0,-1),avg=done.length?done.reduce((a,x)=>a+x.v,0)/done.length:0;
+    note=done.length?`Your average over the last ${done.length} finished ${esc(PWs.toLowerCase())}s is <b>${fmt(Math.round(avg))}</b>${s.budget?`, ${avg>s.budget?'<b class="neg">above</b>':'below'} today’s budget of ${fmt(s.budget)}`:''}. The last bar is the current one so far.`:''}
+  else if(k==='flow'){const L=[];const d=pd(today());for(let i=5;i>=0;i--){const m=monthOf(iso(new Date(d.getFullYear(),d.getMonth()-i,1)));if(m.end<startDate())continue;const o=rangeSum(m),out=o.spend+o.bills;
+      L.push({label:pd(m.start).toLocaleDateString('en-US',{month:'short'}),v:o.inc,v2:out,cls:'inc',tip:`${pd(m.start).toLocaleDateString('en-US',{month:'long'})}: in ${fmt(o.inc)}, spent ${fmt(o.spend)} + bills ${fmt(o.bills)}, kept ${fmt(o.inc-out)}${i===0?' (so far)':''}`})}
+    body=barChart(L,{legend:lg('inc','Income')+lg('s2','Spending and bills (behind)')});const fin=L.slice(0,-1),kept=fin.reduce((a,x)=>a+x.v-x.v2,0);
+    note=fin.length?`Over the last ${fin.length} full months you kept <b class="${kept<0?'neg':''}">${fmt(Math.round(kept))}</b> of what came in (income minus spending and bills; fund-covered spends not counted).`:''}
+  else{const pts=[],labs=[];for(let i=11;i>=0;i--){const st=stats(-i);if(st.r.end<startDate())continue;pts.push(st.fundsReal);labs.push(st.r.start)}
+    body=lineChart([{pts,cls:'s1'}],{fit:1,x0:labs.length?nice(labs[0]):'',x1:'now',legend:lg('s1','Funds at the end of each '+PWs.toLowerCase()+' (savings plus money owed to you)')});
+    const ch=pts.length>1?pts[pts.length-1]-pts[0]:0;note=pts.length>1?`${ch>=0?'Up':'<b class="neg">Down</b>'} <b>${fmt(Math.round(Math.abs(ch)))}</b> over the last ${pts.length-1} ${esc(PWs.toLowerCase())}s.`:''}
+  return sec('Trends',`<div class="seg sm">${tabs.map(([v,t])=>`<button class="${k===v?'on':''}" data-act="setTrend" data-v="${v}">${esc(t)}</button>`).join('')}</div>`,body+(note?`<p class="tnote">${note}</p>`:''))}
 
 function txForm(o,p){const types=[['expense','Spend'],['income','Income'],['transfer','Transfer'],feat('funds')&&['fund','Fund']].filter(Boolean);if(o.t==='fund'&&!feat('funds'))o.t='expense';const a=acc(o.a),to=acc(o.to),xc=o.t==='transfer'&&a&&to&&a.cur!==to.cur,role=fundRole(o);
   return`<div class="form"><div class="seg" role="group" aria-label="Type">${types.map(t=>`<button data-act="set" data-path="${p}.t" data-val="${t[0]}" class="${o.t===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>
@@ -878,6 +914,7 @@ const acts={
   async delTx(d){if(ui.confirm!=='tx'+d.id){ui.confirm='tx'+d.id;return render()}ui.confirm='';ui.edit=null;const g0=T.find(y=>y.id===d.id),g=g0?clone(g0):null;await delTx(d.id);if(g){record('Delete movement',()=>putTx(clone(g)),()=>delTx(g.id));toast('Movement deleted',true)}render()},
   impWrite(){impWrite()},
   authMode(d){const a=ui.auth;a.mode=d.v;a.err='';a.question='';a.pass='';a.pass2='';a.ans='';render()},
+  setTrend(d){ui.trend=d.v;render()},
   goAccount(){ui.setTab='account';acts.go({v:'setup'})},
   async saveSecret(){const q=ui.sq,t=qText(q);if(!t||!q.ans.trim()||!q.cur)return toast('Choose a question, write the answer and enter your password.');try{const r=await api('POST','/api/auth/secret',{current:q.cur,question:t,answer:q.ans});me=r.user;ui.sq={q:QUESTIONS[0],qOwn:'',ans:'',cur:''};render();toast('Secret question saved')}catch(e){fail(e)}},
   async legacyDel(){if(ui.confirm!=='legacy'){ui.confirm='legacy';return render()}ui.confirm='';try{gotUsers(await api('DELETE','/api/legacy'));render();toast('Unencrypted copies deleted')}catch(e){fail(e)}},
