@@ -1105,7 +1105,7 @@ let accwOpen=(()=>{try{return localStorage.getItem('accw')!=='0'}catch(e){return
 function accLast(id){let t=accTouch[id]||0;if(!t)T.forEach(x=>{if((x.a===id||x.to===id)&&(x.ts||0)>t)t=x.ts||0});return t}
 function accRows(){const bal=balances();return C.accounts.map(a=>{const d=D.cards[a.id]||{},n=(d.lines||[]).filter(l=>num(l.amt)>0).length,has=d.target!==''&&d.target!=null,df=draftDiff(a.id,bal),exp=r2(bal[a.id]+effSum(a.id));
   return{a,n,has,df,exp,bank:has?num(d.target):null,last:accLast(a.id),active:has||n>0||!!accTouch[a.id]}}).sort((x,y)=>y.last-x.last)}
-function updAccW(){if(!me||!loaded)return;let w=$('accw');const rail=ui.view==='drafts'&&document.querySelector('#main .rail');
+function updAccW(){if(!me||!loaded)return;let w=$('accw');const rail=null;
   if(w&&((rail&&w.parentNode===document.body)||(!rail&&w.parentNode!==document.body))){w.remove();w=null}
   if(!w){w=document.createElement('div');w.id='accw';if(rail)rail.appendChild(w);else document.body.appendChild(w)}
   const R=accRows(),act=R.filter(r=>r.active),show=accwAll||!act.length?R:act,off=act.filter(r=>r.df!=null&&Math.abs(r.df)>=1).length;
