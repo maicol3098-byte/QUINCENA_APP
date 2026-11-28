@@ -1176,7 +1176,7 @@ function txDir(x,f){const d=f.dir||'';if(!d)return true;const pay=x.t==='transfe
   if(d==='tr')return(x.t==='transfer'&&!pay)||x.t==='fund';
   if(pay&&!(f.c&&f.c.startsWith('fund:'))){if(f.a===x.to)return d==='in';return d==='out'}
   const fs=f.c&&f.c.startsWith('fund:')?f.c.slice(5):null;let v;
-  if(fs){v=x.t==='fund'?(x.f===fs?1:-1):x.f===fs?fundDelta(x):0}
+  if(fs){v=x.t==='fund'?(x.f===fs?1:-1):x.f!==fs?0:x.t==='expense'?-1:x.t==='income'?1:fundDelta(x)}
   else if(x.t==='expense')v=-1;else if(x.t==='income')v=1;else if(x.t==='adjust')v=x.amt;
   else if(x.t==='transfer'){if(!f.a)return false;v=x.to===f.a?1:x.a===f.a?-1:0}else return false;
   return d==='in'?v>0:v<0}
