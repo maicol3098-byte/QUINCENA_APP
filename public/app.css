@@ -329,3 +329,5 @@ body.desk-open .accw{right:auto;left:18px}
 .aw-sub{grid-column:2/-1;font-size:11.5px;color:var(--muted)}
 .accw .dot{width:8px;height:8px;border-radius:50%;background:var(--rule);display:inline-block}.accw .dot.ok{background:var(--accent)}.accw .dot.warn{background:var(--amber)}
 @media(max-width:900px){.accw{width:calc(100vw - 24px);right:12px;bottom:12px}body.desk-open .accw{display:none}}
+
+.grph .gsel{margin-right:4px;flex:none}

@@ -559,7 +559,8 @@ function groupRows(id,L,row){const G=dGroups(id);if(!G.length)return L.map(row).
   const part=(g,gi)=>{const gid=g?g.id:'',idx=L.map((_,i)=>i).filter(i=>groupOf(id,L[i])===gid);if(!g&&!idx.length)return'';return groupHead(id,g,gi,idx)+idx.map(i=>row(L[i],i)).join('')};
   return part(null,-1)+G.map(part).join('')}
 function groupHead(id,g,gi,idx){const a=acc(id),L=(D.cards[id]||{}).lines||[],tot=idx.reduce((t,i)=>t+lineEff(L[i]),0),show=fmt(Math.abs(tot),a.cur);
-  if(!g)return`<tr class="grp ungrp" data-grp="" data-acc="${id}"><td colspan="8"><div class="grph"><span class="gname muted">Not in a group</span><span class="gtot">${show}</span></div></td></tr>`;
+  const allOn=idx.length&&idx.every(i=>isSel('draft',id,i)),someOn=idx.some(i=>isSel('draft',id,i)),gcb=`<input type="checkbox" class="rsel gsel" data-act="selGroup" data-id="${id}" data-g="${g?g.id:''}" ${allOn?'checked':''} ${!allOn&&someOn?'data-mixed="1"':''} aria-label="Select the lines in this group" title="Select only this group">`;
+  if(!g)return`<tr class="grp ungrp" data-grp="" data-acc="${id}"><td colspan="8"><div class="grph">${gcb}<span class="gname muted">Not in a group</span><span class="gtot">${show}</span></div></td></tr>`;
   const src=acc(g.from),p=`${id}.groups.${gi}`,byFund=!!(g.f&&src&&src.savings),fb=fundBals(),sav=C.accounts.filter(x=>!isCard(x)&&x.savings);
   const pay=isCard(a)?`<label class="gf">Pay from<select id="dg-${id}-${gi}-pay" data-gpay="${id}|${gi}"><option value="">Not paying yet</option>
       <optgroup label="Accounts">${C.accounts.filter(x=>!isCard(x)&&!x.savings).map(x=>opt(x.id,x.name,byFund?'':g.from)).join('')}</optgroup>
@@ -567,7 +568,7 @@ function groupHead(id,g,gi,idx){const a=acc(id),L=(D.cards[id]||{}).lines||[],to
       ${byFund?`<label class="gf">held in<select id="dg-${id}-${gi}-from" data-dr="${p}.from">${sav.map(x=>opt(x.id,x.name,g.from)).join('')}</select></label>`:''}`
     :`<label class="gf">Covered by fund<select id="dg-${id}-${gi}-f" data-dr="${p}.f">${fundOpts(g.f,'No fund')}</select></label>`;
   const note=isCard(a)&&src&&tot<0?`<span class="gnote">Posting also records a ${show} payment from ${byFund?'the '+esc((fund(g.f)||{}).name||'')+' fund, out of '+esc(src.name):esc(src.name)}${byFund&&(fb[g.f]||0)<-tot*fxOf(a.cur)?' · the fund has less than that':''}</span>`:'';
-  return`<tr class="grp" data-grp="${g.id}" data-acc="${id}"><td colspan="8"><div class="grph"><input id="dg-${id}-${gi}-n" class="gname" type="text" data-dr="${p}.name" value="${esc(g.name||'')}" aria-label="Group name">
+  return`<tr class="grp" data-grp="${g.id}" data-acc="${id}"><td colspan="8"><div class="grph">${gcb}<input id="dg-${id}-${gi}-n" class="gname" type="text" data-dr="${p}.name" value="${esc(g.name||'')}" aria-label="Group name">
     ${pay}<span class="gtot">${show}</span>${note}<button class="btn sm" data-act="rmGroup" data-id="${id}" data-g="${g.id}" title="Remove the group; its lines stay">Ungroup</button></div></td></tr>`}
 function newGroup(id,keys){const dr=ensureDraft(id);if(!Array.isArray(dr.groups))dr.groups=[];const g={id:uid(),name:'Group '+(dr.groups.length+1),from:'',f:''};dr.groups.push(g);(keys||[]).forEach(k=>{const l=dr.lines[+k];if(l)l.g=g.id});return g}
 function setGroup(id,keys,gid){const dr=ensureDraft(id),undo=snapDrafts();if(gid==='new')gid=newGroup(id,[]).id;
@@ -1115,3 +1116,7 @@ function updAccW(){if(!me||!loaded)return;let w=$('accw');if(!w){w=document.crea
   <div class="aw-list">${show.slice(0,accwAll?40:8).map((r,i)=>row(r,i===0)).join('')}</div>`}
 Object.assign(acts,{accwT(){accwOpen=!accwOpen;try{localStorage.setItem('accw',accwOpen?'1':'0')}catch(e){}updAccW()},accwAll(){accwAll=!accwAll;updAccW()}});
 {const _p=paint;paint=function(){_p.apply(this,arguments);try{updAccW()}catch(e){}}}
+
+Object.assign(acts,{selGroup(d){const L=(D.cards[d.id]||{}).lines||[],idx=L.map((_,i)=>i).filter(i=>groupOf(d.id,L[i])===(d.g||'')).map(String);if(!idx.length)return;
+  const cur=selKey('draft',d.id)?ui.sel.keys.map(String):[],all=idx.every(k=>cur.includes(k));setSel('draft',d.id,all?cur.filter(k=>!idx.includes(k)):[...cur,...idx]);if(!ui.sel.keys.length)clearSel();render()}});
+{const _u=paint;paint=function(){_u.apply(this,arguments);document.querySelectorAll('input.gsel[data-mixed]').forEach(x=>x.indeterminate=true)}}
