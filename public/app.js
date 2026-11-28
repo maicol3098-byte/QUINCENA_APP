@@ -132,7 +132,7 @@ function saveCfg(){dirtyC++;clearTimeout(tC);tC=setTimeout(async()=>{const n=dir
 function saveDr(){dirtyD++;clearTimeout(tD);tD=setTimeout(async()=>{const n=dirtyD;try{await api('PUT','/api/drafts',D);if(dirtyD===n)dirtyD=0}catch(e){fail(e)}},500)}
 async function putTx(x){const id=x.id||uid(),body=clone(x);delete body.id;body.ts=Date.now();
   try{await api('PUT','/api/tx/'+encodeURIComponent(id),body)}catch(e){fail(e);return null}
-  const row=Object.assign({id},body),i=T.findIndex(y=>y.id===id);if(i>=0)T[i]=row;else T.push(row);sortT();render();return id}
+  touchAcc(x.a);touchAcc(x.to);const row=Object.assign({id},body),i=T.findIndex(y=>y.id===id);if(i>=0)T[i]=row;else T.push(row);sortT();render();return id}
 async function delTx(id){try{await api('DELETE','/api/tx/'+encodeURIComponent(id))}catch(e){return fail(e)}T=T.filter(x=>x.id!==id);render()}
 function sortT(){T.sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:(b.ts||0)-(a.ts||0))}
 async function loadState(){const s=await api('GET','/api/state');C=norm(s.config||{});if(C._loanMig){delete C._loanMig;saveCfg()}D=s.drafts&&s.drafts.cards?s.drafts:{cards:{}};T=s.tx||[];sortT();rev=s.rev;needSync=false;loaded=true;initUi();render();
@@ -832,7 +832,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
 document.addEventListener('input',e=>{const el=e.target,ds=el.dataset;
   if(ds.b){setPath(ui,ds.b,el.type==='checkbox'?el.checked:el.value);if(ds.b==='qa.a'||ds.b==='qa.t')ui.qa.toAmt='';render()}
   else if(ds.cfg){setPath(C,ds.cfg,valOf(el));saveCfg();if(el.tagName==='SELECT'||el.type==='checkbox')render()}
-  else if(ds.dr){const id=ds.dr.split('.')[0];ensureDraft(id);setPath(D.cards,ds.dr,valOf(el));saveDr();const box=$('dt-'+id);if(box)box.innerHTML=draftTotals(id);if(el.tagName==='SELECT')render()}});
+  else if(ds.dr){const id=ds.dr.split('.')[0];ensureDraft(id);setPath(D.cards,ds.dr,valOf(el));saveDr();touchAcc(id);const box=$('dt-'+id);if(box)box.innerHTML=draftTotals(id);updAccW();if(el.tagName==='SELECT')render()}});
 document.addEventListener('submit',e=>{if(e.target.id==='authForm'){e.preventDefault();authSubmit()}});
 document.addEventListener('change',async e=>{const ds=e.target.dataset,el=e.target;
   if(el.id==='impFile'&&el.files[0])return impRead(el.files[0]);
@@ -1095,3 +1095,23 @@ function fundPayNote(id){const a=acc(id);if(!isCard(a))return'';const dr=D.cards
 Object.assign(acts,{fundPayToggle(d){const dr=ensureDraft(d.id);dr.noFundPay=!dr.noFundPay;saveDr();render()}});
 
 Object.assign(acts,{payOpenT(d){ui.payOpen=ui.payOpen||{};ui.payOpen[d.id]=!ui.payOpen[d.id];render()}});
+
+/* ---------- live accounts widget: Moneta vs the bank, on every page ----------
+   Shows the accounts you are working with (bank balance typed, lines drafted, or
+   touched this session), most recently changed first. Click one to open its drafts. */
+const accTouch={};function touchAcc(id){if(id&&acc(id))accTouch[id]=Date.now()}
+let accwOpen=(()=>{try{return localStorage.getItem('accw')!=='0'}catch(e){return true}})(),accwAll=false;
+function accLast(id){let t=accTouch[id]||0;if(!t)T.forEach(x=>{if((x.a===id||x.to===id)&&(x.ts||0)>t)t=x.ts||0});return t}
+function accRows(){const bal=balances();return C.accounts.map(a=>{const d=D.cards[a.id]||{},n=(d.lines||[]).filter(l=>num(l.amt)>0).length,has=d.target!==''&&d.target!=null,df=draftDiff(a.id,bal),exp=r2(bal[a.id]+effSum(a.id));
+  return{a,n,has,df,exp,bank:has?num(d.target):null,last:accLast(a.id),active:has||n>0||!!accTouch[a.id]}}).sort((x,y)=>y.last-x.last)}
+function updAccW(){if(!me||!loaded)return;let w=$('accw');if(!w){w=document.createElement('div');w.id='accw';document.body.appendChild(w)}
+  const R=accRows(),act=R.filter(r=>r.active),show=accwAll||!act.length?R:act,off=act.filter(r=>r.df!=null&&Math.abs(r.df)>=1).length;
+  if(!accwOpen){w.className='accw min';w.innerHTML=`<button class="aw-pill" data-act="accwT" aria-label="Show accounts"><span class="dot ${off?'warn':act.some(r=>r.has)?'ok':''}"></span>Accounts${off?` · ${off} off`:''}</button>`;return}
+  const row=(r,top)=>{const cu=r.a.cur,st=r.df==null?'':Math.abs(r.df)<1?'ok':'warn',v=isCard(r.a)?-r.exp:r.exp;
+    return`<button class="aw-r${top?' top':''}" data-act="goDraft" data-id="${r.a.id}" title="Open ${esc(r.a.name)} in Drafts"><span class="dot ${st}"></span><span class="aw-n">${esc(r.a.name)}${r.n?`<i>${r.n}</i>`:''}</span>
+    <span class="aw-v fig">${fmt(v,cu)}</span><span class="aw-b fig ${st}">${r.bank==null?'<em>no bank #</em>':st==='ok'?'✓ matches':(r.df>0?'+':'−')+fmt(Math.abs(r.df),cu).replace('−','')}</span>${top&&r.bank!=null?`<span class="aw-sub">bank ${fmt(r.bank,cu)}${isCard(r.a)?' owed':''}</span>`:''}</button>`};
+  w.className='accw';w.innerHTML=`<div class="aw-h"><b>Accounts</b><span class="muted">${off?off+' off':act.some(r=>r.has)?'all match':'live'}</span><button class="link" data-act="accwAll">${accwAll?'Working set':'All'}</button><button class="aw-x" data-act="accwT" aria-label="Minimize">–</button></div>
+  <div class="aw-cols"><span></span><span>Moneta</span><span>vs bank</span></div>
+  <div class="aw-list">${show.slice(0,accwAll?40:8).map((r,i)=>row(r,i===0)).join('')}</div>`}
+Object.assign(acts,{accwT(){accwOpen=!accwOpen;try{localStorage.setItem('accw',accwOpen?'1':'0')}catch(e){}updAccW()},accwAll(){accwAll=!accwAll;updAccW()}});
+{const _p=paint;paint=function(){_p.apply(this,arguments);try{updAccW()}catch(e){}}}
