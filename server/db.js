@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   email       TEXT NOT NULL UNIQUE,
   name        TEXT NOT NULL DEFAULT '',
   pass_hash   TEXT NOT NULL,
-  role        TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
+  role        TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('super','admin','user')),
   disabled    BOOLEAN NOT NULL DEFAULT FALSE,
   must_change BOOLEAN NOT NULL DEFAULT FALSE,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -46,6 +46,15 @@ CREATE TABLE IF NOT EXISTS tx (
   PRIMARY KEY (user_id, id)
 );
 CREATE INDEX IF NOT EXISTS tx_user_date ON tx(user_id, d);
+-- secret question for resetting a forgotten password (the answer is stored only as a bcrypt hash)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS secret_q TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS secret_hash TEXT;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('super','admin','user'));
+CREATE TABLE IF NOT EXISTS app_settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+-- the first administrator becomes the super administrator if there is none yet
+UPDATE users SET role='super' WHERE id=(SELECT id FROM users WHERE role='admin' AND NOT disabled ORDER BY id LIMIT 1)
+  AND NOT EXISTS (SELECT 1 FROM users WHERE role='super');
 `;
 
 async function migrate() {

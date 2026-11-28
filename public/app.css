@@ -427,3 +427,21 @@ div.f>span{font-size:12.5px;font-weight:600;color:var(--muted)}
 [data-density=compact] main{gap:12px}
 .hero-link{color:var(--hero-hi);font-size:inherit}
 input[type=checkbox]:not(.sw){accent-color:var(--accent)}
+.qbox{display:grid;gap:3px;padding:12px 14px;border-radius:14px;background:var(--accent-soft)}
+.qbox b{font-weight:600;line-height:1.35}
+.authcard select{padding:11px 12px}
+.authwrap{overflow-y:auto}
+table.people td{vertical-align:middle}
+.plist{display:grid}
+.prow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--rule)}
+.prow:first-child{border-top:0;padding-top:2px}
+.prow .m{color:var(--muted);font-size:12.5px;margin-top:2px}
+.pctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pctl input{width:190px} .pctl select{width:auto}
+/* Add panel + live accounts share one sticky column that scrolls on its own if it gets tall */
+@media(min-width:901px){
+  .deskcol{position:sticky;top:64px;max-height:calc(100vh - 72px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;padding:0 10px 24px 0}
+  .deskcol .slip{position:relative;top:auto}
+  .accw.docked{width:368px;margin:14px 0 0 20px;border-radius:22px;box-shadow:var(--shadow);border:0}
+  .accw.docked.min{width:auto;box-shadow:none}
+}

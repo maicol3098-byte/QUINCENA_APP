@@ -1,7 +1,10 @@
 const APPNAME=(window.BRAND&&window.BRAND.name)||'Quincena';
+const LOCAL=!!(window.BRAND&&window.BRAND.local),IDL=LOCAL?'Username':'Email';
+const QUESTIONS=['What was the name of your first pet?','In what city were you born?','What was the name of your first school?','What is your mother\'s maiden name?','What was the make of your first car?','What is the name of the street you grew up on?','What was your childhood nickname?'];
+const ROLE_NAME={super:'Super administrator',admin:'Administrator',user:'Member'};
 /* ---------- state ---------- */
 let C=norm({}), D={cards:{}}, T=[], loaded=false, stale=false;
-const ui={view:'home',mode:'period',off:0,desk:false,qa:blank(),edit:null,filter:{q:'',a:'',c:'',from:'',to:''},bank:{},pay:{},paste:{},pasteOpen:'',sel:{kind:'',acc:'',keys:[]},selAnchor:null,clip:null,undo:null,freshSet:null,flash:null,openAcc:'',openAt:0,dd:'',plan:{},sv:{from:'',to:''},busy:false,auth:{mode:'in',email:'',name:'',pass:'',remember:true,err:'',first:false,signup:false,busy:false},pw:{cur:'',next:''},nu:{email:'',name:'',pass:'',role:'user'},users:null,signupOpen:false,reset:{},restoreText:'',confirm:'',recent:[],fresh:null,toast:''};
+const ui={view:'home',mode:'period',off:0,desk:false,qa:blank(),edit:null,filter:{q:'',a:'',c:'',from:'',to:''},bank:{},pay:{},paste:{},pasteOpen:'',sel:{kind:'',acc:'',keys:[]},selAnchor:null,clip:null,undo:null,freshSet:null,flash:null,openAcc:'',openAt:0,dd:'',plan:{},sv:{from:'',to:''},busy:false,auth:{mode:'in',email:'',name:'',pass:'',pass2:'',tmp:'',q:QUESTIONS[0],qOwn:'',ans:'',question:'',remember:true,canRemember:true,err:'',first:false,signup:false,busy:false},sq:{q:QUESTIONS[0],qOwn:'',ans:'',cur:''},pw:{cur:'',next:''},nu:{email:'',name:'',pass:'',role:'user'},users:null,signupOpen:false,reset:{},restoreText:'',confirm:'',recent:[],fresh:null,toast:''};
 function blank(){return{t:'expense',amt:'',a:'',to:'',toAmt:'',c:'',f:'',ff:'',d:'',n:''}}
 function norm(c){c=c||{};c.settings=Object.assign({base:'CRC',fx:500,paydays:[15,30],noSpend:0},c.settings||{});
   ['accounts','cats','funds','plans'].forEach(k=>{if(!Array.isArray(c[k]))c[k]=[]});
@@ -165,6 +168,7 @@ async function api(method,url,body){let r;
   return j}
 function fail(e){if(e&&e.status===401)return;toast(e&&e.status===0?'You are offline. That change was not saved.':(e&&e.message)||'Could not save. Try again.')}
 function saveCfg(){dirtyC++;clearTimeout(tC);tC=setTimeout(async()=>{const n=dirtyC;try{await api('PUT','/api/config',C);if(dirtyC===n)dirtyC=0}catch(e){fail(e)}},500)}
+async function flushSaves(){if(dirtyC){clearTimeout(tC);dirtyC=0;try{await api('PUT','/api/config',C)}catch(e){}}if(dirtyD){clearTimeout(tD);dirtyD=0;try{await api('PUT','/api/drafts',D)}catch(e){}}}
 function saveDr(){dirtyD++;clearTimeout(tD);tD=setTimeout(async()=>{const n=dirtyD;try{await api('PUT','/api/drafts',D);if(dirtyD===n)dirtyD=0}catch(e){fail(e)}},500)}
 async function putTx(x){const id=x.id||uid(),body=clone(x);delete body.id;body.ts=Date.now();
   try{await api('PUT','/api/tx/'+encodeURIComponent(id),body)}catch(e){fail(e);return null}
@@ -178,50 +182,93 @@ async function sync(){if(!me||!loaded||dirtyC||dirtyD||imp.state==='writing'||ui
 async function boot(){document.title=APPNAME;try{const v=localStorage.getItem('quincena-desk');ui.desk=v!=null?v==='1':!!(window.matchMedia&&matchMedia('(min-width:901px)').matches)}catch(e){}
   window.addEventListener('hashchange',route);window.addEventListener('resize',moveInd);window.addEventListener('focus',sync);document.addEventListener('visibilitychange',sync);setInterval(sync,20000);
   try{const r=await api('GET','/api/me');await enter(r.user)}
-  catch(e){const b=e.body||{};ui.auth.first=!!b.firstUser;ui.auth.signup=!!b.signup;ui.auth.mode=b.firstUser?'up':'in';if(e.status===0)ui.auth.err='The server cannot be reached. Check your connection.';render()}}
-async function enter(user){me=user;ui.auth.pass='';ui.auth.err='';ui.users=null;shell();route();try{await loadState()}catch(e){fail(e)}
-  if(me&&me.mustChange){location.hash='setup';toast('Choose your own password under Your account.')}}
+  catch(e){const b=e.body||{};ui.auth.first=!!b.firstUser;ui.auth.signup=!!b.signup;ui.auth.canRemember=b.canRemember!==false;ui.auth.mode=b.firstUser?'up':'in';if(e.status===0)ui.auth.err='The server cannot be reached. Check your connection.';render()}}
+async function enter(user){me=user;const a=ui.auth;a.err='';a.busy=false;
+  if(me.mustChange){a.mode='change';a.tmp=a.pass;a.pass='';a.pass2='';return render()}
+  a.pass='';a.pass2='';a.tmp='';a.ans='';a.question='';ui.users=null;shell();route();try{await loadState()}catch(e){fail(e)}}
 function initUi(){if(!ui._modeSet){ui._modeSet=1;ui.mode=C.settings.viewMode==='month'?'month':'period'}const lu=C.settings.dateDefault==='today'?today():lastUsedDate();if(!ui.qa.d)ui.qa.d=lu;if(!ui.dd)ui.dd=lu;const first=acc(C.settings.payDefault)||visAccs().find(a=>!isCard(a)&&!a.savings)||C.accounts[0];if(first&&!ui.qa.a)ui.qa.a=first.id}
 
 /* ---------- sign-in screen ---------- */
-function paintAuth(){const a=ui.auth,ae=document.activeElement,fid=ae&&ae.id,ss=ae&&ae.selectionStart,up=a.mode==='up';document.body.classList.remove('desk-open');
+const qText=a=>a.q==='own'?String(a.qOwn||'').trim():a.q;
+const qFields=(p,a)=>`<label class="f">Secret question<select id="${p}-q" data-b="${p}.q">${QUESTIONS.map(q=>opt(q,q,a.q)).join('')}${opt('own','Write my own question…',a.q)}</select></label>
+  ${a.q==='own'?`<label class="f">Your question<input id="${p}-qown" type="text" maxlength="140" data-b="${p}.qOwn" value="${esc(a.qOwn)}" autocomplete="off"></label>`:''}
+  <label class="f">Answer<input id="${p}-ans" type="text" data-b="${p}.ans" value="${esc(a.ans)}" autocomplete="off" spellcheck="false"><span class="hint">Used to reset a forgotten password. Capitals, accents and extra spaces don’t matter.</span></label>`;
+function paintAuth(){const a=ui.auth,ae=document.activeElement,fid=ae&&ae.id,ss=ae&&ae.selectionStart,m=a.mode,up=m==='up';document.body.classList.remove('desk-open');
+  const idIn=`<label class="f">${IDL}<input id="auth-email" type="${LOCAL?'text':'email'}" autocomplete="username" autocapitalize="none" spellcheck="false" data-b="auth.email" value="${esc(a.email)}"></label>`;
+  const pw=(id,b,label,auto,hint)=>`<label class="f">${label}<input id="${id}" type="password" autocomplete="${auto}" data-b="${b}" value="${esc(setPathGet(b))}">${hint?`<span class="hint">${hint}</span>`:''}</label>`;
+  const rem=a.canRemember===false||m==='change'?'':`<label class="check"><input id="auth-rem" type="checkbox" data-b="auth.remember" ${a.remember?'checked':''}><span>${LOCAL?'Stay signed in on this computer':'Keep me signed in on this device'}<small>${a.remember?(LOCAL?'Opens straight to your money until you sign out.':'Stays signed in for 30 days.'):(LOCAL?'Asks for your password each time '+esc(APPNAME)+' opens.':'Signs out when you close the browser.')}</small></span></label>`;
+  const link=(v,t)=>`<button type="button" class="link" data-act="authMode" data-v="${v}">${t}</button>`;
+  let title,sub,body,btn,foot='';
+  if(m==='up'){title=a.first?'Set up the first account':'Create your account';sub=a.first?'This account will be the super administrator and can manage everyone else.':'Your budget, accounts and funds are private to you.';
+    body=`<label class="f">Your name<input id="auth-name" type="text" autocomplete="name" data-b="auth.name" value="${esc(a.name)}"></label>${idIn}<div class="g2">${pw('auth-pass','auth.pass','Password','new-password')}${pw('auth-pass2','auth.pass2','Repeat it','new-password')}</div><span class="hint" style="margin-top:-10px">At least 8 characters.</span>${qFields('auth',a)}`;
+    btn='Create account';foot=a.first?'':'Already have an account? '+link('in','Sign in')}
+  else if(m==='forgot'){title='Reset your password';
+    if(!a.question){sub='Answer your secret question to choose a new password. Your data stays exactly as it is.';body=idIn;btn='Continue'}
+    else{sub=`For <b>${esc(a.email.trim())}</b>`;body=`<div class="qbox"><span class="muted small">Your secret question</span><b>${esc(a.question)}</b></div><label class="f">Answer<input id="auth-ans" type="text" autocomplete="off" spellcheck="false" data-b="auth.ans" value="${esc(a.ans)}"></label><div class="g2">${pw('auth-pass','auth.pass','New password','new-password')}${pw('auth-pass2','auth.pass2','Repeat it','new-password')}</div><span class="hint" style="margin-top:-10px">At least 8 characters.</span>`;btn='Reset password'}
+    foot=link('in','Back to sign in')}
+  else if(m==='change'){title='Choose your own password';sub=me&&me.needQuestion?'You signed in with a temporary password. Pick your own password and a secret question, so you can reset it yourself if you ever forget it.':'You signed in with a temporary password. Pick your own to continue.';
+    body=`${a.tmp?'':pw('auth-tmp','auth.tmp','Temporary password','current-password')}<div class="g2">${pw('auth-pass','auth.pass','New password','new-password')}${pw('auth-pass2','auth.pass2','Repeat it','new-password')}</div><span class="hint" style="margin-top:-10px">At least 8 characters.</span>${me&&me.needQuestion?qFields('auth',a):''}`;
+    btn='Save and continue';foot='<button type="button" class="link" data-act="logout">Sign out</button>'}
+  else{title='Welcome back';sub='Sign in to pick up where you left off.';body=`${idIn}${pw('auth-pass','auth.pass','Password','current-password')}`;btn='Sign in';
+    foot=`${link('forgot','Forgot your password?')}${a.signup?' · New here? '+link('up','Create an account'):''}`}
   $('app').innerHTML=`<div class="authwrap"><form class="authcard" id="authForm" novalidate>
-  <div class="brand"><b>${esc(APPNAME)}</b></div>
-  <h1>${up?(a.first?'Set up the first account':'Create your account'):'Welcome back'}</h1>
-  <p class="muted">${up?(a.first?'This account will be the administrator and can add other people later.':'Your budget, accounts and funds are private to you.'):'Sign in to pick up where you left off.'}</p>
-  ${up?`<label class="f">Your name<input id="auth-name" type="text" autocomplete="name" data-b="auth.name" value="${esc(a.name)}"></label>`:''}
-  <label class="f">Email<input id="auth-email" type="email" autocomplete="username" data-b="auth.email" value="${esc(a.email)}"></label>
-  <label class="f">Password<input id="auth-pass" type="password" autocomplete="${up?'new-password':'current-password'}" data-b="auth.pass" value="${esc(a.pass)}">${up?'<span class="hint">At least 8 characters.</span>':''}</label>
-  <label class="check"><input id="auth-rem" type="checkbox" data-b="auth.remember" ${a.remember?'checked':''}><span>Keep me signed in on this device<small>${a.remember?'Stays signed in for 30 days.':'Signs out when you close the browser.'}</small></span></label>
+  <div class="brand"><b>${esc(APPNAME)}</b></div><h1>${title}</h1><p class="muted">${sub}</p>${body}${rem}
   ${a.err?`<div class="autherr" role="alert">${esc(a.err)}</div>`:''}
-  <button class="btn pri" type="submit" ${a.busy?'disabled':''}>${a.busy?'One moment…':up?'Create account':'Sign in'}</button>
-  ${a.signup||a.first?`<p class="muted small" style="text-align:center;margin:0">${up?(a.first?'':'Already have an account? <button type="button" class="link" data-act="authMode" data-v="in">Sign in</button>'):'New here? <button type="button" class="link" data-act="authMode" data-v="up">Create an account</button>'}</p>`:'<p class="muted small" style="text-align:center;margin:0">Accounts are created by an administrator.</p>'}
+  <button class="btn pri" type="submit" ${a.busy?'disabled':''}>${a.busy?'One moment…':btn}</button>
+  ${foot?`<p class="muted small" style="text-align:center;margin:0">${foot}</p>`:''}
+  ${!a.signup&&m==='in'?'<p class="muted small" style="text-align:center;margin:0">New accounts are created by an administrator.</p>':''}
   </form></div>`;
   if(fid){const n=$(fid);if(n){n.focus();try{if(ss!=null)n.setSelectionRange(ss,ss)}catch(e){}}}}
-async function authSubmit(){const a=ui.auth;if(a.busy)return;if(!a.email.trim()||!a.pass){a.err='Enter your email and password.';return render()}
+function setPathGet(path){return path.split('.').reduce((o,k)=>o==null?'':o[k],ui)||''}
+async function authSubmit(){const a=ui.auth;if(a.busy)return;const m=a.mode,idl=IDL.toLowerCase();
+  const bad=(m==='in'&&(!a.email.trim()||!a.pass)&&`Enter your ${idl} and password.`)
+    ||(m==='up'&&((!a.email.trim()&&`Choose a ${idl}.`)||(a.pass.length<8&&'Use a password of at least 8 characters.')||(a.pass!==a.pass2&&'The two passwords do not match.')||(!qText(a)&&'Choose a secret question.')||(!a.ans.trim()&&'Write an answer to your secret question.')))
+    ||(m==='forgot'&&!a.question&&!a.email.trim()&&`Enter your ${idl}.`)
+    ||(m==='forgot'&&a.question&&((!a.ans.trim()&&'Write your answer.')||(a.pass.length<8&&'Use a new password of at least 8 characters.')||(a.pass!==a.pass2&&'The two passwords do not match.')))
+    ||(m==='change'&&((!a.tmp&&'Enter the temporary password you signed in with.')||(a.pass.length<8&&'Use a new password of at least 8 characters.')||(a.pass!==a.pass2&&'The two passwords do not match.')||(me.needQuestion&&!qText(a)&&'Choose a secret question.')||(me.needQuestion&&!a.ans.trim()&&'Write an answer to your secret question.')));
+  if(bad){a.err=bad;return render()}
   a.busy=true;a.err='';render();
-  try{const r=await api('POST',a.mode==='up'?'/api/auth/register':'/api/auth/login',{email:a.email,password:a.pass,name:a.name,remember:!!a.remember});a.busy=false;await enter(r.user)}
+  try{let r;
+    if(m==='in')r=await api('POST','/api/auth/login',{email:a.email,password:a.pass,remember:!!a.remember});
+    else if(m==='up')r=await api('POST','/api/auth/register',{email:a.email,name:a.name,password:a.pass,question:qText(a),answer:a.ans,remember:!!a.remember});
+    else if(m==='forgot'&&!a.question){const q=await api('POST','/api/auth/forgot',{email:a.email});a.question=q.question;a.busy=false;a.pass='';a.pass2='';a.ans='';return render()}
+    else if(m==='forgot')r=await api('POST','/api/auth/reset',{email:a.email,answer:a.ans,password:a.pass,remember:!!a.remember});
+    else{const nq=me.needQuestion;r=await api('POST','/api/auth/password',{current:a.tmp,next:a.pass,question:nq?qText(a):undefined,answer:nq?a.ans:undefined});if(!r||!r.user)r={user:Object.assign({},me,{mustChange:false,needQuestion:false})}}
+    a.busy=false;const wasReset=m==='forgot';await enter(r.user);if(wasReset)toast('Password changed. You are signed in.')}
   catch(e){a.busy=false;a.err=e.message||'That did not work. Try again.';render()}}
 
 /* ---------- account, users, backup ---------- */
-function accountSec(){const p=ui.pw;return sec('Your account',`<span class="aside">${esc(me.email)}${me.role==='admin'?' · administrator':''}</span>`,`<div class="form">
+function accountSec(){const p=ui.pw,q=ui.sq;
+  return sec('Your account',`<span class="aside">${esc(me.email)} · ${ROLE_NAME[me.role]||me.role}</span>`,`<div class="form">
   <label class="f">Name<input id="acc-name" type="text" value="${esc(me.name||'')}" data-me="name"></label>
-  <div class="g2"><label class="f">Current password<input id="pw-cur" type="password" autocomplete="current-password" data-b="pw.cur" value="${esc(p.cur)}"></label>
+  ${LOCAL&&me.canRemember?`<label class="check"><input id="acc-rem" type="checkbox" ${me.remember?'checked':''}><span>Stay signed in on this computer<small>Opens straight to your money until you sign out. Anyone who uses this Windows account could open it, so turn it off on a shared login.</small></span></label>`:''}
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="logout">Sign out</button>${LOCAL?'':'<button class="btn danger" data-act="logoutAll">Sign out on every device</button>'}</div></div>`)
+  +sec('Password','',`<div class="form"><div class="g2"><label class="f">Current password<input id="pw-cur" type="password" autocomplete="current-password" data-b="pw.cur" value="${esc(p.cur)}"></label>
   <label class="f">New password<input id="pw-next" type="password" autocomplete="new-password" data-b="pw.next" value="${esc(p.next)}"></label></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="changePass">Change password</button><span class="lead"></span><button class="btn" data-act="logout">Sign out</button><button class="btn danger" data-act="logoutAll">Sign out on every device</button></div>
-  <p class="muted small" style="margin:0">Changing your password signs out your other devices.</p></div>`)}
-async function loadUsers(){try{const r=await api('GET','/api/users');ui.users=r.users;ui.signupOpen=r.signup;render()}catch(e){ui.users=[];fail(e)}}
-function usersSec(){if(me.role!=='admin')return'';if(ui.users===null){ui.users=[];loadUsers()}const n=ui.nu,ago=d=>d?new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'never';
-  return sec('People',`<span class="aside">${ui.signupOpen?'anyone with the link can create an account':'only you can add people'}</span>`,`<div class="scroll"><table style="min-width:760px"><tr><th>Person</th><th>Role</th><th>Last sign-in</th><th class="r">Movements</th><th>New temporary password</th><th></th></tr>
-  ${ui.users.map(u=>`<tr><td><b>${esc(u.name||u.email)}</b>${u.id===me.id?' <span class="tag">you</span>':''}${u.disabled?' <span class="tag warn">disabled</span>':''}${u.must_change?' <span class="tag">temporary password</span>':''}<div class="m">${esc(u.email)}</div></td>
-  <td><select id="ur-${u.id}" data-urole="${u.id}">${opt('user','Member',u.role)}${opt('admin','Administrator',u.role)}</select></td><td class="small">${ago(u.last_login)}</td><td class="r fig">${u.movements}</td>
-  <td><div style="display:flex;gap:6px"><input id="rp-${u.id}" type="text" data-b="reset.${u.id}" value="${esc(ui.reset[u.id]||'')}" placeholder="8+ characters" autocomplete="off"><button class="btn sm" data-act="userReset" data-id="${u.id}">Set</button></div></td>
-  <td class="r" style="white-space:nowrap">${u.id===me.id?'':`<button class="btn sm" data-act="userToggle" data-id="${u.id}" data-on="${u.disabled?'1':''}">${u.disabled?'Enable':'Disable'}</button> <button class="btn sm danger" data-act="userDel" data-id="${u.id}">${ui.confirm==='user'+u.id?'Confirm delete':'Delete'}</button>`}</td></tr>`).join('')}</table></div>
-  <h2 style="margin:16px 0 8px;font-size:14px">Add someone</h2>
-  <div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));align-items:end"><label class="f">Email<input id="nu-email" type="text" data-b="nu.email" value="${esc(n.email)}" autocomplete="off"></label><label class="f">Name<input id="nu-name" type="text" data-b="nu.name" value="${esc(n.name)}" autocomplete="off"></label>
-  <label class="f">Temporary password<input id="nu-pass" type="text" data-b="nu.pass" value="${esc(n.pass)}" autocomplete="off"></label><label class="f">Role<select id="nu-role" data-b="nu.role">${opt('user','Member',n.role)}${opt('admin','Administrator',n.role)}</select></label>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn" data-act="changePass">Change password</button><span class="muted small">At least 8 characters.</span></div>${LOCAL?'':'<p class="muted small" style="margin:0">Changing your password signs out your other devices.</p>'}</div>`)
+  +sec('Secret question',me.needQuestion?'<span class="tag warn">not set</span>':'',`<div class="form">
+  ${me.needQuestion?'<p class="muted small" style="margin:0">Add one so you can reset a forgotten password yourself, without losing anything.</p>':`<div class="qbox"><span class="muted small">Your question now</span><b>${esc(me.question||'')}</b></div>`}
+  ${qFields('sq',q)}<label class="f">Your password<input id="sq-cur" type="password" autocomplete="current-password" data-b="sq.cur" value="${esc(q.cur)}"><span class="hint">Needed to change the question.</span></label>
+  <div><button class="btn" data-act="saveSecret">${me.needQuestion?'Save secret question':'Change secret question'}</button></div></div>`)}
+function whereSec(){return''}
+function gotUsers(r){ui.users=r.users||[];ui.signupOpen=!!r.signup;ui.canSignup=!!r.canSignup;ui.canAdmin=!!r.canAdmin;ui.legacy=+r.legacy||0}
+async function loadUsers(){try{gotUsers(await api('GET','/api/users'));render()}catch(e){ui.users=[];fail(e)}}
+const isAdmin=()=>!!me&&(me.role==='super'||me.role==='admin');
+function usersSec(){if(!isAdmin())return'';if(ui.users===null){ui.users=[];loadUsers()}const n=ui.nu,ago=d=>d?new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'never';
+  const roleCell=u=>u.manage&&ui.canAdmin?`<select id="ur-${u.id}" data-urole="${u.id}">${opt('user','Member',u.role)}${opt('admin','Administrator',u.role)}</select>`:`<span class="tag${u.role==='super'?' ok':''}">${ROLE_NAME[u.role]||u.role}</span>`;
+  return (ui.canSignup?sec('Sign-up','',`<label class="check"><input id="signup-open" type="checkbox" ${ui.signupOpen?'checked':''}><span>Let people create their own accounts<small>${ui.signupOpen?'Anyone who opens '+esc(APPNAME)+(LOCAL?' on this computer':'')+' can make an account. Each person only ever sees their own money.':'Only administrators can add people.'}</small></span></label>`):'')
+  +sec('People',`<span class="aside">${ui.users.length} account${ui.users.length===1?'':'s'}</span>`,`<div class="plist">${ui.users.map(u=>`<div class="prow">
+  <div class="pmain"><div><b>${esc(u.name||u.email)}</b>${u.id===me.id?' <span class="tag">you</span>':''}${u.disabled?' <span class="tag warn">disabled</span>':''}${u.must_change?' <span class="tag">temporary password</span>':''}${!u.has_question&&!u.must_change?' <span class="tag warn">no secret question</span>':''}</div>
+  <div class="m">${esc(u.email)} · last sign-in ${ago(u.last_login)}</div></div>
+  <div class="pctl">${roleCell(u)}${u.manage?`<input id="rp-${u.id}" type="text" data-b="reset.${u.id}" value="${esc(ui.reset[u.id]||'')}" placeholder="New temporary password" autocomplete="off"><button class="btn sm" data-act="userReset" data-id="${u.id}">Reset</button>
+  <button class="btn sm" data-act="userToggle" data-id="${u.id}" data-on="${u.disabled?'1':''}">${u.disabled?'Enable':'Disable'}</button><button class="btn sm danger" data-act="userDel" data-id="${u.id}">${ui.confirm==='user'+u.id?'Confirm delete':'Delete'}</button>`:''}</div></div>`).join('')}</div>
+  <p class="muted small">Resetting a password keeps that person’s data; they choose their own password the next time they sign in. ${LOCAL?'Each person’s data is encrypted with their own key, so nobody can read someone else’s data.':'Each person only ever sees their own money.'}</p>`)
+  +sec('Add someone','',`<div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));align-items:end"><label class="f">${IDL}<input id="nu-email" type="text" data-b="nu.email" value="${esc(n.email)}" autocomplete="off" autocapitalize="none"></label><label class="f">Name<input id="nu-name" type="text" data-b="nu.name" value="${esc(n.name)}" autocomplete="off"></label>
+  <label class="f">Temporary password<input id="nu-pass" type="text" data-b="nu.pass" value="${esc(n.pass)}" autocomplete="off"></label>${ui.canAdmin?`<label class="f">Role<select id="nu-role" data-b="nu.role">${opt('user','Member',n.role)}${opt('admin','Administrator',n.role)}</select></label>`:''}
   <button class="btn pri" data-act="userAdd">Create account</button></div>
-  <p class="muted small">Give them the temporary password yourself. They are asked to choose their own the first time they sign in. Each person only ever sees their own money.</p>`)}
+  <p class="muted small">Give them the temporary password yourself. The first time they sign in they choose their own password and a secret question.</p>`)
+  +(ui.legacy?sec('Unencrypted copies from before sign-in','',`<div class="form"><p class="muted small" style="margin:0">Your data from before accounts existed was moved into your account and encrypted. The original unencrypted files (${ui.legacy}) are still in the data folder, in “legacy-plain”. Delete them once you have checked everything looks right.</p>
+  <div><button class="btn danger" data-act="legacyDel">${ui.confirm==='legacy'?'Confirm: delete the unencrypted copies':'Delete unencrypted copies'}</button></div></div>`):'')}
 function backupSec(){return sec('Backup and restore','',`<div class="form"><div><button class="btn" data-act="backup">Download a backup</button> <span class="muted small">Everything of yours in one file: settings, drafts and every movement.</span></div>
   <label class="f">Restore from a backup file<input id="restoreFile" type="file" accept=".json,application/json"></label>
   <label class="f">Or paste backup text<textarea id="restoreText" rows="3" data-b="restoreText" placeholder="Paste what “Copy a backup” gave you in the earlier version of Quincena">${esc(ui.restoreText)}</textarea></label>
@@ -237,8 +284,8 @@ const VIEW_ALIAS={payday:'drafts',loans:'funds',accounts:'setup'};
 function shell(){$('app').innerHTML=`<header class="top"><div class="brand"><b>${esc(APPNAME)}</b><small id="sub"></small></div>
   <nav class="tabs" id="tabs" aria-label="Sections">${tabsHtml()}</nav>
   <button class="add" id="addBtn" data-act="toggleDesk" aria-expanded="false"><span class="plus" aria-hidden="true">+</span><span id="addLb">Add</span></button>
-  <button class="who" data-act="go" data-v="setup" title="${esc(me?me.email:'')}" aria-label="Your account">${esc(((me&&(me.name||me.email))||'?').trim()[0].toUpperCase())}</button></header>
-  <div class="shell" id="shell"><main id="main"></main><aside id="desk" aria-label="Add a movement"><div class="slip" id="deskIn"></div></aside></div>
+  <button class="who" data-act="goAccount" title="${esc(me?(me.name||me.email)+' · '+(ROLE_NAME[me.role]||''):'')}" aria-label="Your account">${esc(((me&&(me.name||me.email))||'?').trim()[0].toUpperCase())}</button></header>
+  <div class="shell" id="shell"><main id="main"></main><aside id="desk" aria-label="Add a movement"><div class="deskcol" id="deskCol"><div class="slip" id="deskIn"></div></div></aside></div>
   <div class="scrim" id="scrim" data-act="toggleDesk"></div>
   <div class="modal" id="modal" data-act="closeEdit"><div class="sheet" id="modalIn" data-stop="1"></div></div><div class="toast" id="toast" role="status"></div>`}
 function tabsHtml(){return views().map(v=>`<button data-act="go" data-v="${v[0]}">${v[1]}</button>`).join('')+'<i class="ind" id="ind"></i>'}
@@ -247,7 +294,7 @@ function route(){let h=location.hash.replace('#','');if(h==='payday')ui.openAcc=
 function moveInd(){const b=document.querySelector('#tabs button.on'),i=$('ind');if(b&&i){i.style.width=b.offsetWidth+'px';i.style.top=b.offsetTop+'px';i.style.height=b.offsetHeight+'px';i.style.transform='translateX('+b.offsetLeft+'px)'}}
 let raf=0,lastView='',enterAt=-1e9,entering=false;const seen=new Set();
 function render(){if(drag&&drag.on){drag.pend=true;return}if(imp.state==='writing'){if(!impT)impT=setTimeout(()=>{impT=0;paint()},700);return}if(raf)return;raf=requestAnimationFrame(()=>{raf=0;paint()})}
-function paint(){if(!me)return paintAuth();const ae=document.activeElement,fid=ae&&ae.id,ss=ae&&ae.selectionStart,raw=ae&&ae.value,isTxt=ae&&((ae.tagName==='INPUT'&&ae.type==='text')||ae.tagName==='TEXTAREA');
+function paint(){if(!me||me.mustChange)return paintAuth();const ae=document.activeElement,fid=ae&&ae.id,ss=ae&&ae.selectionStart,raw=ae&&ae.value,isTxt=ae&&((ae.tagName==='INPUT'&&ae.type==='text')||ae.tagName==='TEXTAREA');
   if(loaded)ui.off=Math.max(minOff(),Math.min(0,ui.off));const sNow=stats(0),s=ui.view==='home'&&ui.off?stats(ui.off):sNow,main=$('main');
   $('sub').textContent=nice(today())+(paySched()==='monthly'&&!paydays().length?'':' · payday '+when(s.p.next));applyLook();
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===ui.view));moveInd();
@@ -482,7 +529,7 @@ function setup(){const inp=(path,v,n,w,ph)=>`<input id="s-${path.replace(/\./g,'
   const addB=(k,kind,label)=>`<button class="btn sm" data-act="addRow" data-k="${k}"${kind?` data-kind="${kind}"`:''}>+ ${label||'Add'}</button>`;
   const sel=(path,val,opts,id)=>`<select id="${id||'s-'+path.replace(/\./g,'-')}" data-cfg="${path}">${opts.map(o=>opt(o[0],o[1],val)).join('')}</select>`;
   const S=C.settings,tab=ui.setTab||'start';
-  const tabs=[['start','How you use it'],['pay','Pay and periods'],['accounts','Accounts and cards'],['budgets','Categories and budgets'],feat('funds')&&['funds','Funds'],['money','Money and currency'],['look','Appearance'],['data','Data and backup']].filter(Boolean);
+  const tabs=[['start','How you use it'],['pay','Pay and periods'],['accounts','Accounts and cards'],['budgets','Categories and budgets'],feat('funds')&&['funds','Funds'],['money','Money and currency'],['look','Appearance'],['account','Your account'],isAdmin()&&['people','People'],['data','Data and backup']].filter(Boolean);
   const catTable=(kind,title,amtLabel,due,help)=>sec(title,addB('cats',kind),`${help?`<p class="muted small" style="margin:-4px 0 10px">${help}</p>`:''}<div class="scroll"><table class="stable"><tr><th>Name</th><th>${amtLabel}</th>${due?'<th>Due day</th>':''}<th></th></tr>
     ${C.cats.map((c,i)=>c.kind!==kind?'':`<tr><td>${inp('cats.'+i+'.name',c.name)}</td><td>${inp('cats.'+i+'.budget',c.budget,1,130,'0')}</td>${due?`<td>${inp('cats.'+i+'.due',c.due,1,70,'day')}</td>`:''}<td class="r">${del('cats',i)}</td></tr>`).join('')}</table></div>`);
   let body='';
@@ -520,7 +567,9 @@ function setup(){const inp=(path,v,n,w,ph)=>`<input id="s-${path.replace(/\./g,'
     body=sec('Appearance','',`<div class="form"><div class="g2"><label class="f">Theme${sel('settings.theme',S.theme||'auto',[['auto','Match my computer'],['light','Light'],['dark','Dark']])}</label>
       <label class="f">Spacing${sel('settings.density',S.density||'comfortable',[['comfortable','Comfortable'],['compact','Compact']])}</label></div>
       <div class="f"><span>Accent colour</span><div class="swatches">${Object.entries(ACCENTS).map(([k,v])=>`<button class="sw-c${ac===k?' on':''}" data-act="accent" data-v="${k}" title="${k}" style="--c:${v[0]};--c2:${v[1]}"><i></i>${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div></div></div>`)}
-  else if(tab==='data'){body=backupSec()+importSec()+accountSec()+usersSec()}
+  else if(tab==='account'){body=accountSec()}
+  else if(tab==='people'){body=usersSec()}
+  else if(tab==='data'){body=backupSec()+importSec()+whereSec()}
   return`<div class="setgrid"><nav class="setnav" aria-label="Settings sections">${tabs.map(([k,n])=>`<button class="${tab===k?'on':''}" data-act="setTab" data-v="${k}">${n}</button>`).join('')}</nav><div class="setbody">${body}</div></div>`}
 
 /* ---------- history import from the Google Sheet ---------- */
@@ -826,14 +875,17 @@ const acts={
   async saveEdit(){const x=buildTx(ui.edit);if(typeof x==='string')return toast(x);x.id=ui.edit.id;const o=T.find(y=>y.id===x.id);if(o&&o.src)x.src=o.src;if(o&&o.fd!=null&&x.f)x.fd=(o.fd<0?-1:1)*Math.abs(x.t==='transfer'&&x.toAmt!=null?x.toAmt*fxOf(curOf(x.to)):x.base);ui.edit=null;const o0=o?clone(o):null;await putTx(x);if(o0){const y=clone(x);record('Edit movement',()=>putTx(clone(o0)),()=>putTx(clone(y)))}render()},
   async delTx(d){if(ui.confirm!=='tx'+d.id){ui.confirm='tx'+d.id;return render()}ui.confirm='';ui.edit=null;const g0=T.find(y=>y.id===d.id),g=g0?clone(g0):null;await delTx(d.id);if(g){record('Delete movement',()=>putTx(clone(g)),()=>delTx(g.id));toast('Movement deleted',true)}render()},
   impWrite(){impWrite()},
-  authMode(d){ui.auth.mode=d.v;ui.auth.err='';render()},
-  async logout(){try{await api('POST','/api/auth/logout',{})}catch(e){}me=null;loaded=false;ui.auth.mode='in';ui.auth.err='';render()},
-  async logoutAll(){if(ui.confirm!=='outall'){ui.confirm='outall';toast('Press again to sign out everywhere.');return}ui.confirm='';try{await api('POST','/api/auth/logout-all',{})}catch(e){}me=null;loaded=false;ui.auth.mode='in';render()},
-  async changePass(){const p=ui.pw;if(!p.cur||!p.next)return toast('Enter your current and new password.');try{await api('POST','/api/auth/password',{current:p.cur,next:p.next});ui.pw={cur:'',next:''};me.mustChange=false;render();toast('Password changed')}catch(e){fail(e)}},
-  async userAdd(){const n=ui.nu;try{const r=await api('POST','/api/users',{email:n.email,name:n.name,password:n.pass,role:n.role});ui.users=r.users;ui.nu={email:'',name:'',pass:'',role:'user'};render();toast('Account created')}catch(e){fail(e)}},
-  async userToggle(d){try{const r=await api('PATCH','/api/users/'+d.id,{disabled:!d.on});ui.users=r.users;render()}catch(e){fail(e)}},
-  async userReset(d){const pw=ui.reset[d.id]||'';try{const r=await api('PATCH','/api/users/'+d.id,{password:pw});ui.users=r.users;delete ui.reset[d.id];render();toast('Temporary password set')}catch(e){fail(e)}},
-  async userDel(d){if(ui.confirm!=='user'+d.id){ui.confirm='user'+d.id;return render()}ui.confirm='';try{const r=await api('DELETE','/api/users/'+d.id);ui.users=r.users;render();toast('Account and its data deleted')}catch(e){fail(e)}},
+  authMode(d){const a=ui.auth;a.mode=d.v;a.err='';a.question='';a.pass='';a.pass2='';a.ans='';render()},
+  goAccount(){ui.setTab='account';acts.go({v:'setup'})},
+  async saveSecret(){const q=ui.sq,t=qText(q);if(!t||!q.ans.trim()||!q.cur)return toast('Choose a question, write the answer and enter your password.');try{const r=await api('POST','/api/auth/secret',{current:q.cur,question:t,answer:q.ans});me=r.user;ui.sq={q:QUESTIONS[0],qOwn:'',ans:'',cur:''};render();toast('Secret question saved')}catch(e){fail(e)}},
+  async legacyDel(){if(ui.confirm!=='legacy'){ui.confirm='legacy';return render()}ui.confirm='';try{gotUsers(await api('DELETE','/api/legacy'));render();toast('Unencrypted copies deleted')}catch(e){fail(e)}},
+  async logout(){await flushSaves();try{await api('POST','/api/auth/logout',{})}catch(e){}location.reload()},
+  async logoutAll(){if(ui.confirm!=='outall'){ui.confirm='outall';toast('Press again to sign out everywhere.');return}ui.confirm='';await flushSaves();try{await api('POST','/api/auth/logout-all',{})}catch(e){}location.reload()},
+  async changePass(){const p=ui.pw;if(!p.cur||!p.next)return toast('Enter your current and new password.');try{const r=await api('POST','/api/auth/password',{current:p.cur,next:p.next});if(r&&r.user)me=r.user;ui.pw={cur:'',next:''};render();toast('Password changed')}catch(e){fail(e)}},
+  async userAdd(){const n=ui.nu;try{gotUsers(await api('POST','/api/users',{email:n.email,name:n.name,password:n.pass,role:ui.canAdmin?n.role:'user'}));ui.nu={email:'',name:'',pass:'',role:'user'};render();toast('Account created')}catch(e){fail(e)}},
+  async userToggle(d){try{gotUsers(await api('PATCH','/api/users/'+d.id,{disabled:!d.on}));render()}catch(e){fail(e)}},
+  async userReset(d){const pw=ui.reset[d.id]||'';try{gotUsers(await api('PATCH','/api/users/'+d.id,{password:pw}));delete ui.reset[d.id];render();toast('Temporary password set')}catch(e){fail(e)}},
+  async userDel(d){if(ui.confirm!=='user'+d.id){ui.confirm='user'+d.id;return render()}ui.confirm='';try{gotUsers(await api('DELETE','/api/users/'+d.id));render();toast('Account and its data deleted')}catch(e){fail(e)}},
   restoreText(){if(ui.confirm!=='restore'){ui.confirm='restore';return render()}ui.confirm='';doRestore(ui.restoreText)},
   async fxFetch(d){try{const r=await api('GET','/api/fx');C.settings.fx=r.venta;C.settings.fxDate=today();saveCfg();render();if(!(d&&d.quiet))toast('Rate set to '+r.venta+' (sell rate for '+r.date+')')}catch(e){if(!(d&&d.quiet))fail(e)}},
 
@@ -909,7 +961,9 @@ document.addEventListener('submit',e=>{if(e.target.id==='authForm'){e.preventDef
 document.addEventListener('change',async e=>{const ds=e.target.dataset,el=e.target;
   if(el.id==='impFile'&&el.files[0])return impRead(el.files[0]);
   if(el.id==='restoreFile'&&el.files[0]){ui.restoreText=await el.files[0].text();ui.confirm='';render();return toast('File loaded. Press Restore to replace your data.')}
-  if(ds.urole){try{const r=await api('PATCH','/api/users/'+ds.urole,{role:el.value});ui.users=r.users}catch(err){fail(err)}return render()}
+  if(ds.urole){try{gotUsers(await api('PATCH','/api/users/'+ds.urole,{role:el.value}))}catch(err){fail(err)}return render()}
+  if(el.id==='signup-open'){try{gotUsers(await api('PUT','/api/signup',{on:el.checked}))}catch(err){fail(err)}return render()}
+  if(el.id==='acc-rem'){try{const r=await api('POST','/api/auth/remember',{on:el.checked});me=r.user;toast(el.checked?'You will stay signed in on this computer.':APPNAME+' will ask for your password next time.')}catch(err){fail(err)}return render()}
   if(ds.me==='name'){try{const r=await api('PATCH','/api/me',{name:el.value});me=r.user;shell();render()}catch(err){fail(err)}return}
   if(ds.dr&&/\.n$/.test(ds.dr)){const p=ds.dr.split('.'),l=((D.cards[p[0]]||{}).lines||[])[+p[2]];if(l){applyMemo(l);saveDr()}}
   if(ds.dr&&/\.k$/.test(ds.dr)){const p=ds.dr.split('.'),l=((D.cards[p[0]]||{}).lines||[])[+p[2]];if(l){l.c='';l.f='';applyMemo(l);saveDr()}}
@@ -1177,18 +1231,21 @@ let accwOpen=(()=>{try{return localStorage.getItem('accw')!=='0'}catch(e){return
 function accLast(id){let t=accTouch[id]||0;if(!t)T.forEach(x=>{if((x.a===id||x.to===id)&&(x.ts||0)>t)t=x.ts||0});return t}
 function accRows(){const bal=balances();return visAccs().map(a=>{const d=D.cards[a.id]||{},n=(d.lines||[]).filter(l=>num(l.amt)>0).length,has=d.target!==''&&d.target!=null,df=draftDiff(a.id,bal),exp=r2(bal[a.id]+effSum(a.id));
   return{a,n,has,df,exp,bank:has?num(d.target):null,last:accLast(a.id),active:has||n>0||!!accTouch[a.id]}}).sort((x,y)=>y.last-x.last)}
-function updAccW(){if(!me||!loaded)return;let w=$('accw');if(!feat('widget')){if(w)w.remove();return}const rail=null;
-  if(w&&((rail&&w.parentNode===document.body)||(!rail&&w.parentNode!==document.body))){w.remove();w=null}
+function updAccW(){if(!me||!loaded)return;let w=$('accw');if(!feat('widget')||ui.view==='setup'){if(w)w.remove();return}
+  // with the Add panel open the widget sits under it, so it never covers the page; otherwise it floats bottom-right
+  const dk0=document.body.classList.contains('desk-open')&&innerWidth>900&&$('deskCol'),rail=dk0||null;
+  if(w&&((rail&&w.parentNode!==rail)||(!rail&&w.parentNode!==document.body))){w.remove();w=null}
   if(!w){w=document.createElement('div');w.id='accw';if(rail)rail.appendChild(w);else document.body.appendChild(w)}
   const R=accRows(),act=R.filter(r=>r.active),show=accwAll||!act.length?R:act,off=act.filter(r=>r.df!=null&&Math.abs(r.df)>=1).length;
-  const dk=rail?' docked':'';if(!accwOpen){w.className='accw min'+dk;w.innerHTML=`<button class="aw-pill" data-act="accwT" aria-label="Show accounts"><span class="dot ${off?'warn':act.some(r=>r.has)?'ok':''}"></span>Accounts${off?` · ${off} off`:''}</button>`;return}
+  const dk=rail?' docked':'';if(!(rail?accwOpen:accwFloat)){w.className='accw min'+dk;w.innerHTML=`<button class="aw-pill" data-act="accwT" aria-label="Show accounts"><span class="dot ${off?'warn':act.some(r=>r.has)?'ok':''}"></span>Accounts${off?` · ${off} off`:''}</button>`;return}
   const row=(r,top)=>{const cu=r.a.cur,st=r.df==null?'':Math.abs(r.df)<1?'ok':'warn',v=isCard(r.a)?-r.exp:r.exp;
     return`<button class="aw-r${top?' top':''}" data-act="goDraft" data-id="${r.a.id}" title="Open ${esc(r.a.name)} in Drafts"><span class="dot ${st}"></span><span class="aw-n">${esc(r.a.name)}${r.n?`<i>${r.n}</i>`:''}</span>
     <span class="aw-v fig">${fmt(v,cu)}</span><span class="aw-b fig ${st}">${r.bank==null?'<em>no bank #</em>':st==='ok'?'✓ matches':(r.df>0?'+':'−')+fmt(Math.abs(r.df),cu).replace('−','')}</span>${top&&r.bank!=null?`<span class="aw-sub">bank ${fmt(r.bank,cu)}${isCard(r.a)?' owed':''}</span>`:''}</button>`};
   w.className='accw'+dk;w.innerHTML=`<div class="aw-h"><b>Accounts</b><span class="muted">${off?off+' off':act.some(r=>r.has)?'all match':'live'}</span><button class="link" data-act="accwAll">${accwAll?'Working set':'All'}</button><button class="aw-x" data-act="accwT" aria-label="Minimize">–</button></div>
   <div class="aw-cols"><span></span><span>Moneta</span><span>vs bank</span></div>
   <div class="aw-list">${show.slice(0,accwAll?40:8).map((r,i)=>row(r,i===0)).join('')}</div>`}
-Object.assign(acts,{accwT(){accwOpen=!accwOpen;try{localStorage.setItem('accw',accwOpen?'1':'0')}catch(e){}updAccW()},accwAll(){accwAll=!accwAll;updAccW()}});
+let accwFloat=false;
+Object.assign(acts,{accwT(){const w=$('accw');if(w&&!w.classList.contains('docked')){accwFloat=!accwFloat;return updAccW()}accwOpen=!accwOpen;try{localStorage.setItem('accw',accwOpen?'1':'0')}catch(e){}updAccW()},accwAll(){accwAll=!accwAll;updAccW()}});
 /* keep page content scrollable above the floating widget so it never hides buttons */
 function padForAccW(){const w=$('accw'),fl=w&&w.parentNode===document.body;document.body.style.paddingBottom=fl?(w.offsetHeight+28)+'px':''}
 {const _p=paint;paint=function(){_p.apply(this,arguments);try{updAccW();padForAccW()}catch(e){}}}

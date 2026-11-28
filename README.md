@@ -16,7 +16,8 @@ Node.js (Express) + PostgreSQL. No build step: the front end is plain HTML, CSS 
 
 ## Accounts and sign-in
 
-- **The first account created is the administrator.** After that, sign-up is closed unless you set `ALLOW_SIGNUP=true`.
+- **The first account created is the super administrator.** It manages everyone, makes administrators (who manage members), and can open or close sign-up in Settings → People. Sign-up starts open unless `ALLOW_SIGNUP=false`.
+- **Forgot password:** everyone picks a secret question; the right answer (capitals and accents ignored) sets a new password. Answers are stored only as bcrypt hashes.
 - Administrators add people under **Setup, People**: create an account with a temporary password, change roles, disable, reset a password, or delete someone (which deletes their data).
 - Every person's settings, drafts and movements are separate. Nobody, including an administrator, can see another person's money through the app.
 - **Keep me signed in** stores a 30-day cookie that renews while you keep using the app. Without it, the session ends when the browser closes (12 hours at most).
@@ -38,9 +39,9 @@ Node.js (Express) + PostgreSQL. No build step: the front end is plain HTML, CSS 
    |---|---|
    | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
    | `NODE_ENV` | `production` |
-   | `ALLOW_SIGNUP` | `false` |
+   | `ALLOW_SIGNUP` | `true` (or `false`) |
 5. Open the app service, **Settings, Networking, Generate Domain**.
-6. Open the domain and create the first account. That account is the administrator.
+6. Open the domain and create the first account. That account is the super administrator.
 
 Every push to `main` redeploys. `railway.json` tells Railway to start with `npm start` and to use `/healthz` as the health check. The tables are created automatically on first start; there is nothing to run by hand.
 
@@ -76,6 +77,6 @@ Setup, Preferences has "Use today's reference rate", which asks the server for t
 |---|---|---|
 | `DATABASE_URL` | required | PostgreSQL connection string |
 | `NODE_ENV` | `development` | `production` makes the cookie HTTPS-only |
-| `ALLOW_SIGNUP` | `false` | `true` lets anyone with the link create an account |
+| `ALLOW_SIGNUP` | `true` | starting value for sign-up; the super administrator can change it in Settings |
 | `PORT` | `3000` | Railway sets this itself |
 | `PGSSLMODE` | unset | `require` to force TLS to the database |

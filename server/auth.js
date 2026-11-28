@@ -16,7 +16,12 @@ const normEmail = e => String(e || '').trim().toLowerCase();
 const validEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
 const hashPassword = p => bcrypt.hash(p, 12);
 const checkPassword = (p, h) => bcrypt.compare(String(p || ''), h || DUMMY_HASH);
-const publicUser = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, mustChange: u.must_change });
+const publicUser = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, mustChange: u.must_change, needQuestion: !u.secret_hash, question: u.secret_q || '' });
+// Answers are compared loosely: capitals, accents, punctuation and extra spaces do not matter.
+const normAnswer = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const hashAnswer = a => bcrypt.hash(normAnswer(a), 12);
+const checkAnswer = (a, h) => bcrypt.compare(normAnswer(a), h || DUMMY_HASH);
+const RANK = { super: 3, admin: 2, user: 1 };
 
 function readCookie(req) {
   const raw = req.headers.cookie || '';
@@ -74,10 +79,10 @@ async function loadUser(req, res, next) {
 }
 
 const requireUser = (req, res, next) => req.user ? next() : res.status(401).json({ error: 'Sign in to continue.' });
-const requireAdmin = (req, res, next) => req.user && req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Only an administrator can do that.' });
+const requireAdmin = (req, res, next) => req.user && (RANK[req.user.role] || 0) >= 2 ? next() : res.status(403).json({ error: 'Only an administrator can do that.' });
 
 async function purgeExpired() {
   await q('DELETE FROM sessions WHERE expires_at < now()').catch(() => {});
 }
 
-module.exports = { normEmail, validEmail, hashPassword, checkPassword, publicUser, startSession, endSession, loadUser, requireUser, requireAdmin, purgeExpired };
+module.exports = { normAnswer, hashAnswer, checkAnswer, RANK, normEmail, validEmail, hashPassword, checkPassword, publicUser, startSession, endSession, loadUser, requireUser, requireAdmin, purgeExpired };

@@ -9,7 +9,13 @@ const A = require('./auth');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const ALLOW_SIGNUP = String(process.env.ALLOW_SIGNUP || 'false').toLowerCase() === 'true';
+// Anyone may create an account unless ALLOW_SIGNUP=false; the super administrator can change it in Settings.
+const SIGNUP_DEFAULT = String(process.env.ALLOW_SIGNUP || 'true').toLowerCase() === 'true';
+const QUESTIONS = [
+  'What was the name of your first pet?', 'In what city were you born?', 'What was the name of your first school?',
+  'What is your mother\'s maiden name?', 'What was the make of your first car?', 'What is the name of the street you grew up on?',
+  'What was your childhood nickname?',
+];
 const MIN_PASS = 8;
 
 app.set('trust proxy', 1); // Railway terminates TLS in front of the app
@@ -55,10 +61,25 @@ const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const validId = id => typeof id === 'string' && /^[\w-]{1,48}$/.test(id);
 const validDate = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 
-async function createUser(c, { email, name, password, role, mustChange }) {
+async function signupOpen() {
+  const r = await q("SELECT v FROM app_settings WHERE k='signup'");
+  return r.rowCount ? r.rows[0].v === '1' : SIGNUP_DEFAULT;
+}
+function checkQA(question, answer) {
+  const qq = String(question || '').trim();
+  if (qq.length < 5 || qq.length > 140) return { error: 'Choose a secret question.' };
+  if (A.normAnswer(answer).length < 2) return { error: 'Write an answer to your secret question.' };
+  return { q: qq };
+}
+// a little memory of wrong answers per account, on top of the per-address rate limit
+const qaFails = new Map();
+function qaGate(email) { const f = qaFails.get(email); return f && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 1000) : 0; }
+function qaFailed(email) { const f = qaFails.get(email) || { n: 0, until: 0 }; f.n += 1; if (f.n >= 5) f.until = Date.now() + Math.min(15 * 60 * 1000, 30 * 1000 * 2 ** (f.n - 5)); qaFails.set(email, f); }
+
+async function createUser(c, { email, name, password, role, mustChange, question, answer }) {
   const hash = await A.hashPassword(password);
-  const r = await c.query('INSERT INTO users(email,name,pass_hash,role,must_change) VALUES($1,$2,$3,$4,$5) RETURNING *',
-    [email, String(name || '').trim().slice(0, 80), hash, role, !!mustChange]);
+  const r = await c.query('INSERT INTO users(email,name,pass_hash,role,must_change,secret_q,secret_hash) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+    [email, String(name || '').trim().slice(0, 80), hash, role, !!mustChange, question || '', answer ? await A.hashAnswer(answer) : null]);
   await c.query('INSERT INTO user_state(user_id) VALUES($1)', [r.rows[0].id]);
   return r.rows[0];
 }
@@ -67,21 +88,25 @@ async function createUser(c, { email, name, password, role, mustChange }) {
 app.get('/api/me', wrap(async (req, res) => {
   if (req.user) return res.json({ user: A.publicUser(req.user) });
   const n = await userCount();
-  res.status(401).json({ error: 'Not signed in.', firstUser: n === 0, signup: n === 0 || ALLOW_SIGNUP });
+  res.status(401).json({ error: 'Not signed in.', firstUser: n === 0, signup: n === 0 || await signupOpen() });
 }));
 
 app.post('/api/auth/register', authLimiter, wrap(async (req, res) => {
   const email = A.normEmail(req.body.email), password = String(req.body.password || '');
   if (!A.validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
   if (password.length < MIN_PASS) return res.status(400).json({ error: `Use a password of at least ${MIN_PASS} characters.` });
+  const qa = checkQA(req.body.question, req.body.answer);
+  if (qa.error) return res.status(400).json({ error: qa.error });
+  const open = await signupOpen();
   const user = await withTx(async c => {
     await c.query('LOCK TABLE users IN EXCLUSIVE MODE');
     const n = +(await c.query('SELECT count(*)::int AS n FROM users')).rows[0].n;
-    if (n > 0 && !ALLOW_SIGNUP) return { refused: true };
+    if (n > 0 && !open) return { refused: true };
     if ((await c.query('SELECT 1 FROM users WHERE email=$1', [email])).rowCount) return { taken: true };
-    return createUser(c, { email, name: req.body.name, password, role: n === 0 ? 'admin' : 'user' }); // the first account runs the place
+    // the very first account runs the place
+    return createUser(c, { email, name: req.body.name, password, role: n === 0 ? 'super' : 'user', question: qa.q, answer: req.body.answer });
   });
-  if (user.refused) return res.status(403).json({ error: 'Sign-up is closed. Ask an administrator to create your account.' });
+  if (user.refused) return res.status(403).json({ error: 'New accounts are closed. Ask the administrator to create one for you.' });
   if (user.taken) return res.status(409).json({ error: 'That email already has an account. Sign in instead.' });
   await A.startSession(req, res, user.id, !!req.body.remember);
   res.json({ user: A.publicUser(user) });
@@ -106,12 +131,54 @@ app.post('/api/auth/logout-all', A.requireUser, wrap(async (req, res) => {
 }));
 
 app.post('/api/auth/password', A.requireUser, authLimiter, wrap(async (req, res) => {
-  const next = String(req.body.next || '');
-  if (!(await A.checkPassword(req.body.current, req.user.pass_hash))) return res.status(400).json({ error: 'Your current password is not right.' });
+  const next = String(req.body.next || ''), u = req.user;
+  if (!(await A.checkPassword(req.body.current, u.pass_hash))) return res.status(400).json({ error: u.must_change ? 'The temporary password is not right.' : 'Your current password is not right.' });
   if (next.length < MIN_PASS) return res.status(400).json({ error: `Use a new password of at least ${MIN_PASS} characters.` });
-  await q('UPDATE users SET pass_hash=$2, must_change=FALSE WHERE id=$1', [req.user.id, await A.hashPassword(next)]);
-  await q('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2', [req.user.id, req.sessionHash]); // other devices must sign in again
-  res.json({ ok: true });
+  if (u.must_change && next === String(req.body.current)) return res.status(400).json({ error: 'Choose a password different from the temporary one.' });
+  let qa = null;
+  if (req.body.question || req.body.answer || !u.secret_hash) { qa = checkQA(req.body.question, req.body.answer); if (qa.error) return res.status(400).json({ error: qa.error }); }
+  const r = qa
+    ? await q('UPDATE users SET pass_hash=$2, must_change=FALSE, secret_q=$3, secret_hash=$4 WHERE id=$1 RETURNING *', [u.id, await A.hashPassword(next), qa.q, await A.hashAnswer(req.body.answer)])
+    : await q('UPDATE users SET pass_hash=$2, must_change=FALSE WHERE id=$1 RETURNING *', [u.id, await A.hashPassword(next)]);
+  await q('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2', [u.id, req.sessionHash]); // other devices must sign in again
+  res.json({ user: A.publicUser(r.rows[0]) });
+}));
+
+app.post('/api/auth/secret', A.requireUser, authLimiter, wrap(async (req, res) => {
+  if (!(await A.checkPassword(req.body.current, req.user.pass_hash))) return res.status(400).json({ error: 'Your password is not right.' });
+  const qa = checkQA(req.body.question, req.body.answer);
+  if (qa.error) return res.status(400).json({ error: qa.error });
+  const r = await q('UPDATE users SET secret_q=$2, secret_hash=$3 WHERE id=$1 RETURNING *', [req.user.id, qa.q, await A.hashAnswer(req.body.answer)]);
+  res.json({ user: A.publicUser(r.rows[0]) });
+}));
+
+// Forgot password, step 1: show the question. Unknown emails get a believable question (always the
+// same one for the same email) so this does not reveal who has an account.
+app.post('/api/auth/forgot', authLimiter, wrap(async (req, res) => {
+  const email = A.normEmail(req.body.email);
+  if (!email) return res.status(400).json({ error: 'Enter your email.' });
+  const u = (await q('SELECT secret_q, secret_hash FROM users WHERE email=$1', [email])).rows[0];
+  if (u && u.secret_hash) return res.json({ question: u.secret_q });
+  const salt = process.env.DECOY_SALT || process.env.DATABASE_URL || 'moneta';
+  const i = parseInt(require('crypto').createHash('sha256').update('decoy:' + salt + ':' + email).digest('hex').slice(0, 8), 16) % QUESTIONS.length;
+  res.json({ question: QUESTIONS[i] });
+}));
+
+// Forgot password, step 2: the right answer sets a new password and signs in. Their data is untouched.
+app.post('/api/auth/reset', authLimiter, wrap(async (req, res) => {
+  const email = A.normEmail(req.body.email), password = String(req.body.password || '');
+  const wait = qaGate(email);
+  if (wait) return res.status(429).json({ error: `Too many tries. Wait ${wait} seconds and try again.` });
+  const u = (await q('SELECT * FROM users WHERE email=$1', [email])).rows[0];
+  const ok = await A.checkAnswer(req.body.answer, u && u.secret_hash);
+  if (!u || !u.secret_hash || !ok) { qaFailed(email); return res.status(401).json({ error: 'That answer does not match. Check the spelling and try again.' }); }
+  if (u.disabled) return res.status(403).json({ error: 'This account is disabled. Ask an administrator.' });
+  if (password.length < MIN_PASS) return res.status(400).json({ error: `Use a new password of at least ${MIN_PASS} characters.` });
+  qaFails.delete(email);
+  const r = await q('UPDATE users SET pass_hash=$2, must_change=FALSE WHERE id=$1 RETURNING *', [u.id, await A.hashPassword(password)]);
+  await q('DELETE FROM sessions WHERE user_id=$1', [u.id]);
+  await A.startSession(req, res, u.id, !!req.body.remember);
+  res.json({ user: A.publicUser(r.rows[0]) });
 }));
 
 app.patch('/api/me', A.requireUser, wrap(async (req, res) => {
@@ -201,48 +268,63 @@ app.get('/api/fx', A.requireUser, wrap(async (req, res) => {
 }));
 
 /* ---------- user management (administrators) ---------- */
-const listUsers = async () => (await q(`SELECT u.id,u.email,u.name,u.role,u.disabled,u.must_change,u.created_at,u.last_login,
-  (SELECT count(*)::int FROM tx t WHERE t.user_id=u.id) AS movements FROM users u ORDER BY u.id`)).rows;
-const otherAdmins = async id => +(await q("SELECT count(*)::int AS n FROM users WHERE role='admin' AND NOT disabled AND id<>$1", [id])).rows[0].n;
+// The super administrator manages everyone; administrators manage members. Nobody changes an
+// account at or above their own level, and nobody can demote, disable or delete the super administrator.
+const canManage = (me, u) => me.id !== u.id && (A.RANK[me.role] || 0) > (A.RANK[u.role] || 0);
+async function peopleFor(me) {
+  const rows = (await q('SELECT id,email,name,role,disabled,must_change,created_at,last_login,(secret_hash IS NOT NULL) AS has_question FROM users ORDER BY id')).rows;
+  return { users: rows.map(u => Object.assign(u, { manage: canManage(me, u) })), signup: await signupOpen(), canSignup: me.role === 'super', canAdmin: me.role === 'super' };
+}
 
-app.get('/api/users', A.requireAdmin, wrap(async (req, res) => res.json({ users: await listUsers(), signup: ALLOW_SIGNUP })));
+app.get('/api/users', A.requireAdmin, wrap(async (req, res) => res.json(await peopleFor(req.user))));
 
 app.post('/api/users', A.requireAdmin, wrap(async (req, res) => {
   const email = A.normEmail(req.body.email), password = String(req.body.password || '');
+  const role = req.body.role === 'admin' ? 'admin' : 'user';
+  if (role === 'admin' && req.user.role !== 'super') return res.status(403).json({ error: 'Only the super administrator can create administrators.' });
   if (!A.validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
   if (password.length < MIN_PASS) return res.status(400).json({ error: `Give them a temporary password of at least ${MIN_PASS} characters.` });
   if ((await q('SELECT 1 FROM users WHERE email=$1', [email])).rowCount) return res.status(409).json({ error: 'That email already has an account.' });
-  await withTx(c => createUser(c, { email, name: req.body.name, password, role: req.body.role === 'admin' ? 'admin' : 'user', mustChange: true }));
-  res.json({ users: await listUsers() });
+  await withTx(c => createUser(c, { email, name: req.body.name, password, role, mustChange: true }));
+  res.json(await peopleFor(req.user));
 }));
 
 app.patch('/api/users/:id', A.requireAdmin, wrap(async (req, res) => {
-  const id = +req.params.id, b = req.body || {};
+  const id = +req.params.id, b = req.body || {}, me = req.user;
   const u = (await q('SELECT * FROM users WHERE id=$1', [id])).rows[0];
-  if (!u) return res.status(404).json({ error: 'That user no longer exists.' });
-  const losesAdmin = u.role === 'admin' && ((b.role && b.role !== 'admin') || b.disabled === true);
-  if (losesAdmin && !(await otherAdmins(id))) return res.status(400).json({ error: 'There has to be at least one active administrator.' });
-  if (b.role === 'admin' || b.role === 'user') await q('UPDATE users SET role=$2 WHERE id=$1', [id, b.role]);
+  if (!u) return res.status(404).json({ error: 'That account no longer exists.' });
+  if (!canManage(me, u)) return res.status(403).json({ error: u.id === me.id ? 'Change your own account under Your account.' : 'You cannot change an account at or above your own level.' });
+  if (b.role != null) {
+    if (b.role !== 'admin' && b.role !== 'user') return res.status(400).json({ error: 'That role does not exist.' });
+    if (b.role === 'admin' && me.role !== 'super') return res.status(403).json({ error: 'Only the super administrator can make administrators.' });
+  }
+  if (b.password != null && String(b.password).length < MIN_PASS) return res.status(400).json({ error: `Use a temporary password of at least ${MIN_PASS} characters.` });
+  if (b.role != null) await q('UPDATE users SET role=$2 WHERE id=$1', [id, b.role]);
   if (typeof b.disabled === 'boolean') {
     await q('UPDATE users SET disabled=$2 WHERE id=$1', [id, b.disabled]);
     if (b.disabled) await q('DELETE FROM sessions WHERE user_id=$1', [id]);
   }
   if (typeof b.name === 'string') await q('UPDATE users SET name=$2 WHERE id=$1', [id, b.name.trim().slice(0, 80)]);
   if (b.password != null) {
-    if (String(b.password).length < MIN_PASS) return res.status(400).json({ error: `Use a temporary password of at least ${MIN_PASS} characters.` });
     await q('UPDATE users SET pass_hash=$2, must_change=TRUE WHERE id=$1', [id, await A.hashPassword(String(b.password))]);
     await q('DELETE FROM sessions WHERE user_id=$1', [id]);
   }
-  res.json({ users: await listUsers() });
+  res.json(await peopleFor(me));
 }));
 
 app.delete('/api/users/:id', A.requireAdmin, wrap(async (req, res) => {
-  const id = +req.params.id;
-  if (id === req.user.id) return res.status(400).json({ error: 'You cannot delete your own account here.' });
-  const u = (await q('SELECT role FROM users WHERE id=$1', [id])).rows[0];
-  if (u && u.role === 'admin' && !(await otherAdmins(id))) return res.status(400).json({ error: 'There has to be at least one active administrator.' });
+  const id = +req.params.id, me = req.user;
+  const u = (await q('SELECT * FROM users WHERE id=$1', [id])).rows[0];
+  if (!u) return res.status(404).json({ error: 'That account no longer exists.' });
+  if (!canManage(me, u)) return res.status(403).json({ error: u.id === me.id ? 'You cannot delete your own account here.' : 'You cannot delete an account at or above your own level.' });
   await q('DELETE FROM users WHERE id=$1', [id]); // their data goes with them (ON DELETE CASCADE)
-  res.json({ users: await listUsers() });
+  res.json(await peopleFor(me));
+}));
+
+app.put('/api/signup', A.requireUser, wrap(async (req, res) => {
+  if (req.user.role !== 'super') return res.status(403).json({ error: 'Only the super administrator can change this.' });
+  await q("INSERT INTO app_settings(k,v) VALUES('signup',$1) ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v", [req.body && req.body.on ? '1' : '0']);
+  res.json(await peopleFor(req.user));
 }));
 
 /* ---------- static app ---------- */
@@ -259,7 +341,7 @@ app.use((err, req, res, next) => {
 
 migrate().then(() => {
   setInterval(A.purgeExpired, 6 * 60 * 60 * 1000).unref();
-  app.listen(PORT, () => console.log(`Quincena listening on :${PORT} (sign-up ${ALLOW_SIGNUP ? 'open' : 'closed after the first account'})`));
+  app.listen(PORT, () => console.log(`Quincena listening on :${PORT}`));
 }).catch(e => { console.error('Could not prepare the database:', e.message); process.exit(1); });
 
 process.on('SIGTERM', () => pool.end().finally(() => process.exit(0)));
