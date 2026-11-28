@@ -458,3 +458,4 @@ table.people td{vertical-align:middle}
 .aopts .f.sm{width:110px}
 .aopts .ck{display:flex;align-items:center;gap:7px;font-size:13.5px;cursor:pointer}
 .aopts .lead{flex:1}
+.top .add[hidden]{display:none}

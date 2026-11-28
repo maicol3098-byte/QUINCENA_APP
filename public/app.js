@@ -303,7 +303,7 @@ function paint(){if(!me||me.mustChange)return paintAuth();const ae=document.acti
   main.innerHTML=(stale?'<div class="note">You are offline. Changes will not be saved until the connection is back.</div>':'')+body;
   if(entering){lastView=ui.view;enterAt=performance.now();main.classList.remove('enter');void main.offsetWidth;main.classList.add('enter')}
   const el=performance.now()-enterAt;if(el<1600)main.style.setProperty('--el',(-el)+'ms');else main.classList.remove('enter');
-  const dk=deskOpen();$('shell').classList.toggle('open',dk);document.body.classList.toggle('desk-open',dk);$('addBtn').setAttribute('aria-expanded',dk);$('addLb').textContent=dk?'Close':'Add';
+  const dk=deskOpen();$('shell').classList.toggle('open',dk);document.body.classList.toggle('desk-open',dk);$('addBtn').setAttribute('aria-expanded',dk);$('addLb').textContent=dk?'Close':'Add';$('addBtn').hidden=!DESK_VIEWS.includes(ui.view);
   $('deskIn').innerHTML=loaded?deskHtml(sNow):'';
   if(ui.edit)$('modalIn').innerHTML=editModal();$('modal').classList.toggle('on',!!ui.edit);
   if(ui.toast)$('toast').innerHTML=esc(ui.toast)+(ui.toastUndo&&ui.undo?'<button data-act="undo">Undo</button>':'');$('toast').classList.toggle('on',!!ui.toast);$('toast').classList.toggle('act',!!(ui.toast&&ui.toastUndo&&ui.undo));
@@ -860,8 +860,10 @@ document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.datas
 function setPath(o,p,v){const ks=p.split('.');for(let i=0;i<ks.length-1;i++){if(o[ks[i]]==null)o[ks[i]]={};o=o[ks[i]]}o[ks[ks.length-1]]=v}
 function valOf(el){if(el.type==='checkbox')return el.checked;if(el.dataset.list)return el.value.split(/[,\s]+/).map(Number).filter(x=>x>=1&&x<=31).sort((a,b)=>a-b);if(el.dataset.n)return el.value.trim()===''?'':num(el.value);return el.value}
 function ensureDraft(id){if(!D.cards[id])D.cards[id]={target:'',lines:[]};if(!D.cards[id].lines)D.cards[id].lines=[];return D.cards[id]}
-function deskOpen(){return ui.view==='drafts'?!!ui.deskDrafts:ui.desk}
-function setDesk(v,focus){if(ui.view==='drafts'){ui.deskDrafts=v}else{ui.desk=v;try{localStorage.setItem('quincena-desk',v?'1':'0')}catch(e){}}render();if(v&&focus)setTimeout(()=>{const el=$('qa-amt');if(el)el.focus()},120)}
+// the Add panel is one panel with one open/closed state, offered only where you record money (not Settings)
+const DESK_VIEWS=['home','drafts','movements','funds','plans'];
+function deskOpen(){return DESK_VIEWS.includes(ui.view)&&!!ui.desk}
+function setDesk(v,focus){ui.desk=v;try{localStorage.setItem('quincena-desk',v?'1':'0')}catch(e){}render();if(v&&focus)setTimeout(()=>{const el=$('qa-amt');if(el)el.focus()},120)}
 const acts={
   go(d){let v=d.v;if(v==='payday')ui.openAcc='__check';if(v==='loans')ui.scrollTo='loans';v=VIEW_ALIAS[v]||v;if(!views().some(x=>x[0]===v))v='home';location.hash=v;ui.view=v;ui.confirm='';clearSel();render();window.scrollTo(0,0)},
   mode(d){if(d.v===ui.mode)return;const r=range(ui.off),mid=addDays(r.start,Math.floor(dayDiff(r.start,r.end)/2)),was=ui.off;ui.mode=d.v;ui.off=was?offFor(mid):0;render()},
