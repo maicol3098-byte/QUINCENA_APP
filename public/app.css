@@ -362,3 +362,5 @@ body.desk-open .accw{right:auto;left:18px}
 .kt.pay{color:var(--amber);background:color-mix(in srgb,var(--amber) 14%,transparent)}
 .li .v .m{font-size:11.5px;font-weight:500;color:var(--muted);text-align:right}
 .v.negv{color:inherit}
+
+.mtot{display:flex;flex-wrap:wrap;gap:6px 22px;justify-content:flex-end;align-items:baseline;padding:14px 4px 2px;margin-top:6px;border-top:2px solid var(--rule);font-size:14px}.mtot>span:first-child{margin-right:auto;color:var(--muted);font-size:13px}.mtot b{font-size:16px}
