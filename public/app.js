@@ -52,6 +52,10 @@ function fmt(n,cur){cur=cur||C.settings.base;return(r2(n||0)<0?'−':'')+symOf(c
 const N=(k,v,cur)=>{cur=cur||C.settings.base;if(cur!=='USD')v=Math.round(v);return`${r2(v)<0?'−':''}<span class="cur">${symOf(cur)}</span><span data-k="${k}" data-num="${Math.abs(r2(v))}" data-cur="${cur}">${fmtN(v,cur)}</span>`};
 const fxOf=cur=>cur===C.settings.base?1:(+C.settings.fx||1);
 const acc=id=>C.accounts.find(a=>a.id===id);
+/* hidden accounts keep their history and still count in totals; they just leave lists and pickers
+   (they come back on their own if they get draft lines) */
+const vis=a=>!!a&&(!a.hidden||((D.cards[a.id]||{}).lines||[]).some(l=>num(l.amt)>0));
+const visAccs=()=>C.accounts.filter(vis);
 const cat=id=>C.cats.find(a=>a.id===id);
 const fund=id=>C.funds.find(a=>a.id===id);
 const isLoan=f=>!!(f&&f.loan),loanList=()=>C.funds.filter(isLoan),goalFunds=()=>C.funds.filter(f=>!isLoan(f));
@@ -73,7 +77,7 @@ const isSav=id=>{const a=acc(id);return !!(a&&!isCard(a)&&a.savings)};
 function fundDelta(x){if(x.fd!=null)return x.fd;if(x.t==='expense')return isSav(x.a)?-x.base:0;if(x.t==='income')return isSav(x.a)?x.base:0;
   if(x.t==='transfer'){const o=isSav(x.a),i=isSav(x.to);return i&&!o?r2((x.toAmt!=null?x.toAmt:x.amt)*fxOf(curOf(x.to))):o&&!i?-x.base:0}return 0}
 function fundRole(o){if(o.t==='expense')return isSav(o.a)?'out':'tag';if(o.t==='income')return isSav(o.a)?'in':'';if(o.t==='transfer'){const f=isSav(o.a),t=isSav(o.to);return t&&!f?'in':f&&!t?'out':''}return''}
-function savePlan(s){const P=Math.max(1,paydays().length||1),planned=C.funds.filter(f=>+f.monthly>0),srcs=C.accounts.filter(a=>!isCard(a)&&!a.savings),dsts=C.accounts.filter(a=>!isCard(a)&&a.savings);
+function savePlan(s){const P=Math.max(1,paydays().length||1),planned=C.funds.filter(f=>+f.monthly>0),srcs=visAccs().filter(a=>!isCard(a)&&!a.savings),dsts=visAccs().filter(a=>!isCard(a)&&a.savings);
   const from=acc(ui.sv.from)||srcs.find(a=>s.bal[a.id]>0)||srcs[0],to=acc(ui.sv.to)||dsts[0],done={};
   T.forEach(x=>{if(x.t==='transfer'&&x.f&&inR(x,s.p)){const d=fundDelta(x);if(d>0)done[x.f]=(done[x.f]||0)+d}});
   const val=f=>ui.plan[f.id]!=null?ui.plan[f.id]:Math.max(0,r2(f.monthly/P-(done[f.id]||0)));
@@ -98,7 +102,7 @@ function flags(s){const F=[],t=s.t;const add=(lv,tag,html,go)=>F.push({lv,tag,ht
     else if(u/b>s.elapsed+0.2&&u/b>0.5)add('warn','Fast',`<b>${esc(c.name)}</b> is running ahead: ${Math.round(u/b*100)}% used with ${Math.round(s.elapsed*100)}% of the ${ui.mode==='month'?'month':'period'} gone`)});
   if(s.left<0)add('bad','Over',`You have spent <b>${fmt(-s.left)}</b> more than this ${ui.mode==='month'?'month':'period'}'s total budget`);
   if(s.past)return F;
-  C.accounts.forEach(a=>{const v=s.bal[a.id];
+  visAccs().forEach(a=>{const v=s.bal[a.id];
     if(!isCard(a)&&v<-0.5)add('bad','Negative',`<b>${esc(a.name)}</b> shows a balance of ${fmt(v,a.cur)}`,'payday');
     const df=draftDiff(a.id,s.bal);if(df!=null&&Math.abs(df)>=1)add('warn','Draft',`<b>${esc(a.name)}</b> is ${fmt(Math.abs(df),a.cur)} away from the bank balance`,'drafts:'+a.id);
     if(isCard(a)){
@@ -110,7 +114,7 @@ function flags(s){const F=[],t=s.t;const add=(lv,tag,html,go)=>F.push({lv,tag,ht
     if(n<0)add('bad','Late',`<b>${esc(c.name)}</b> was due ${nice(due)} and is not recorded as paid`);else if(n<=4)add('warn','Due',`<b>${esc(c.name)}</b> is due ${when(due)} (${fmt(+c.budget||0)})`)});
   if(C.funds.length&&Math.abs(s.drift)>=1)add('warn','Drift',s.drift>0?`Funds add up to <b>${fmt(s.drift)}</b> more than your savings accounts${loanList().length?' plus what you are owed':''} hold`:`Savings accounts hold <b>${fmt(-s.drift)}</b> that is not assigned to any fund`,'funds');
   planFlags(t).forEach(f=>add(f.lv,f.tag,f.html,'plans'));
-  const old=C.accounts.filter(a=>!isCard(a)&&a.checked&&dayDiff(a.checked,t)>20&&Math.abs(s.bal[a.id])>0.5);
+  const old=visAccs().filter(a=>!isCard(a)&&a.checked&&dayDiff(a.checked,t)>20&&Math.abs(s.bal[a.id])>0.5);
   if(old.length)add('','Check',`${old.length} account${old.length>1?'s':''} not checked against the bank in over 20 days: ${old.map(a=>esc(a.name)).join(', ')}`,'payday');
   const n=dayDiff(t,s.p.next);if(n<=2)add('ok','Payday',`Payday ${when(s.p.next)}. Your review is ready.`,'payday');
   const o={bad:0,warn:1,'':2,ok:3};return F.sort((a,b)=>o[a.lv]-o[b.lv])}
@@ -145,7 +149,7 @@ async function boot(){document.title=APPNAME;try{const v=localStorage.getItem('q
   catch(e){const b=e.body||{};ui.auth.first=!!b.firstUser;ui.auth.signup=!!b.signup;ui.auth.mode=b.firstUser?'up':'in';if(e.status===0)ui.auth.err='The server cannot be reached. Check your connection.';render()}}
 async function enter(user){me=user;ui.auth.pass='';ui.auth.err='';ui.users=null;shell();route();try{await loadState()}catch(e){fail(e)}
   if(me&&me.mustChange){location.hash='setup';toast('Choose your own password under Your account.')}}
-function initUi(){const lu=lastUsedDate();if(!ui.qa.d)ui.qa.d=lu;if(!ui.dd)ui.dd=lu;const first=acc(C.settings.payDefault)||C.accounts.find(a=>!isCard(a)&&!a.savings)||C.accounts[0];if(first&&!ui.qa.a)ui.qa.a=first.id}
+function initUi(){const lu=lastUsedDate();if(!ui.qa.d)ui.qa.d=lu;if(!ui.dd)ui.dd=lu;const first=acc(C.settings.payDefault)||visAccs().find(a=>!isCard(a)&&!a.savings)||C.accounts[0];if(first&&!ui.qa.a)ui.qa.a=first.id}
 
 /* ---------- sign-in screen ---------- */
 function paintAuth(){const a=ui.auth,ae=document.activeElement,fid=ae&&ae.id,ss=ae&&ae.selectionStart,up=a.mode==='up';document.body.classList.remove('desk-open');
@@ -229,7 +233,7 @@ function animate(){document.querySelectorAll('[data-k]').forEach(el=>{const k=el
     (function step(now){const p=Math.min(1,(now-t0)/650),e=1-Math.pow(1-p,3);if(!el.isConnected)return;const v=from+(to-from)*e;el.textContent=p<1?fmtN(whole?Math.round(v):v,cur):fmtN(to,cur);if(p<1)requestAnimationFrame(step)})(t0)}}})}
 function toast(m,u){ui.toast=m;ui.toastUndo=!!u;render();clearTimeout(toast.t);toast.t=setTimeout(()=>{ui.toast='';ui.toastUndo=false;render()},u?7000:3600)}
 const opt=(v,l,sel)=>`<option value="${esc(v)}"${String(v)===String(sel||'')?' selected':''}>${esc(l)}</option>`;
-const accOpts=(sel,f)=>C.accounts.filter(f||(()=>true)).map(a=>opt(a.id,a.name+(a.cur!==C.settings.base?' ('+a.cur+')':''),sel)).join('');
+const accOpts=(sel,f)=>C.accounts.filter(x=>(f?f(x):true)&&(vis(x)||x.id===sel)).map(a=>opt(a.id,a.name+(a.cur!==C.settings.base?' ('+a.cur+')':''),sel)).join('');
 const fundOpts=(sel,none)=>opt('',none,sel)+goalFunds().map(f=>opt(f.id,f.name,sel)).join('')+'<option value="__newfund">+ New fund…</option>'+`<optgroup label="Loans">${loanList().map(f=>opt(f.id,f.name,sel)).join('')}<option value="__newloan">+ New loan…</option></optgroup>`;
 function catOpts(sel,kinds){return opt('','Choose…',sel)+kinds.map(k=>{const L=C.cats.filter(c=>c.kind===k);return L.length?`<optgroup label="${k==='bill'?'Bills':k==='income'?'Income':'Spending'}">${L.map(c=>opt(c.id,c.name,sel)).join('')}</optgroup>`:''}).join('')}
 const sec=(title,aside,body,cls)=>`<section class="sec ${cls||''}"><header class="sh"><h2>${title}</h2>${aside||''}</header>${body}</section>`;
@@ -265,10 +269,10 @@ function home(s){if(!C.accounts.length)return sec('Nothing set up yet','',`<p cl
   ${sec('Spending against budget',`<span class="aside">${lab}</span>`,paceChart(s))}
   <div class="grid2">
   ${sec('Bills this month',`<span class="aside">${fmt(billPaid)} of ${fmt(billTot)}</span>`,`<div class="bills">${bills.map(c=>`<div class="${paid[c.id]?'done':''}" title="${fmt(+c.budget||0)}${c.due?' · due day '+c.due:''}"><span class="box">${paid[c.id]?'✓':''}</span>${esc(c.name)}</div>`).join('')||'<span class="muted">No bills yet.</span>'}</div>`)}
-  ${sec('Cards','<button class="link sp" data-act="go" data-v="payday">Drafts</button>',C.accounts.filter(isCard).map(a=>{const o=-s.bal[a.id],cut=nextDay(a.cut,s.t),pay=nextDay(a.pay,s.t),dr=draftSum(a.id);
+  ${sec('Cards','<button class="link sp" data-act="go" data-v="payday">Drafts</button>',visAccs().filter(isCard).map(a=>{const o=-s.bal[a.id],cut=nextDay(a.cut,s.t),pay=nextDay(a.pay,s.t),dr=draftSum(a.id);
     return`<div class="row"><div><div class="t">${esc(a.name)}</div><div class="m">${cut?'closes '+nice(cut):'no cut day'} · ${pay?'pay by '+nice(pay):'no pay day'}</div></div><span class="lead"></span><div class="v">${fmt(o,a.cur)}${dr?`<div class="m">+ ${fmt(dr,a.cur)} drafted</div>`:''}</div></div>`}).join('')||'<p class="muted">No cards yet.</p>')}
   </div>
-  ${sec('Accounts','',C.accounts.filter(a=>!isCard(a)).map(a=>`<div class="row"><div><span class="t">${esc(a.name)}</span> ${a.savings?'<span class="tag">savings</span>':''}<div class="m">${a.checked?'checked '+nice(a.checked):'not checked yet'}</div></div><span class="lead"></span><div class="v ${s.bal[a.id]<0?'neg':''}">${fmt(s.bal[a.id],a.cur)}</div></div>`).join(''))}`}
+  ${sec('Accounts','',visAccs().filter(a=>!isCard(a)).map(a=>`<div class="row"><div><span class="t">${esc(a.name)}</span> ${a.savings?'<span class="tag">savings</span>':''}<div class="m">${a.checked?'checked '+nice(a.checked):'not checked yet'}</div></div><span class="lead"></span><div class="v ${s.bal[a.id]<0?'neg':''}">${fmt(s.bal[a.id],a.cur)}</div></div>`).join(''))}`}
 
 function deskHtml(s){if(!C.accounts.length)return'<header class="sh"><h2>Add a movement</h2></header><p class="muted">Set up an account first.</p>';
   const rec=ui.recent.map(id=>T.find(x=>x.id===id)).filter(Boolean).slice(0,5);
@@ -361,7 +365,7 @@ function parsePaste(text){const out=[],yr=today().slice(0,4);String(text||'').sp
   if(ai>=0)desc=cells.filter((c,i)=>i!==ai&&!money(c)&&!/^(CRC|USD|₡|\$)$/i.test(c)).join(' ');else{const t=line.match(/[-+]?[₡$]?\s?\d[\d.,]*/g);if(t){const last=t[t.length-1];amt=parseAmt(last);desc=line.slice(0,line.lastIndexOf(last)).trim()}else desc=line}
   if(!(Math.abs(amt)>0))return;const l={n:desc.replace(/\s+/g,' ').slice(0,80),amt:Math.abs(r2(amt)),k:'out',c:'',f:''};if(d)l.d=d;out.push(l)});return out}
 
-function payday(s){const all=C.accounts,order=[...all.filter(a=>!isCard(a)&&!a.savings),...all.filter(isCard),...all.filter(a=>!isCard(a)&&a.savings)];
+function payday(s){const all=visAccs(),order=[...all.filter(a=>!isCard(a)&&!a.savings),...all.filter(isCard),...all.filter(a=>!isCard(a)&&a.savings)];
   let payTot=0;all.filter(isCard).forEach(a=>payTot+=(-s.bal[a.id]+draftSum(a.id))*fxOf(a.cur));
   const step=(n,title,aside,body)=>`<section class="sec"><header class="sh"><span class="no">${n}</span><h2>${title}</h2>${aside||''}</header>${body}</section>`;
   const done=order.filter(a=>a.checked&&dayDiff(a.checked,s.t)<=3).length;
@@ -373,7 +377,7 @@ function payday(s){const all=C.accounts,order=[...all.filter(a=>!isCard(a)&&!a.s
   ${saveStep(s,step)}
   ${step(3,'Bills still open this month','',(()=>{const m=monthOf(s.t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c)),open=C.cats.filter(c=>c.kind==='bill'&&!paid.has(c.id));
     return open.length?open.map(c=>`<div class="row"><div><div class="t">${esc(c.name)}</div><div class="m">${c.due?'due day '+esc(c.due):'no due day set'}</div></div><span class="lead"></span><div class="v">${fmt(+c.budget||0)}</div><button class="btn sm" data-act="payBill" data-id="${c.id}">Add</button></div>`).join(''):'<p class="muted">Every bill is recorded for this month.</p>'})())}`}
-function drafts(s){const all=C.accounts;if(!all.length)return sec('Drafts','','<p class="muted">Add your accounts in Setup first.</p>');
+function drafts(s){const all=visAccs();if(!all.length)return sec('Drafts','','<p class="muted">Add your accounts in Setup first.</p>');
   if(!ui.openAcc||!acc(ui.openAcc)){const w=all.find(a=>((D.cards[a.id]||{}).lines||[]).length);ui.openAcc=(w||all.find(a=>!isCard(a)&&!a.savings)||all[0]).id}
   const a=acc(ui.openAcc),groups=[['Everyday',all.filter(x=>!isCard(x)&&!x.savings)],['Cards',all.filter(isCard)],['Savings',all.filter(x=>!isCard(x)&&x.savings)]];
   let nl=0,off=0;all.forEach(x=>{nl+=((D.cards[x.id]||{}).lines||[]).length;const df=draftDiff(x.id,s.bal);if(df!=null&&Math.abs(df)>=1)off++});
@@ -391,7 +395,7 @@ function accRow(a,s){const d=D.cards[a.id]||{},n=(d.lines||[]).length,df=draftDi
 function draftTotals(id){const a=acc(id),bal=balances(),df=draftDiff(id,bal),exp=bal[id]+effSum(id);
   return`<span>${isCard(a)?'Owed':'Balance'} after these lines <b>${fmt(isCard(a)?-exp:exp,a.cur)}</b></span>${df==null?'<span class="muted">Type the bank balance to compare</span>':Math.abs(df)<1?'<span class="tag ok">matches the bank</span>':`<span class="tag warn">${fmt(Math.abs(df),a.cur)} ${isCard(a)?(df<0?'more owed at the bank: a charge is missing':'less owed at the bank: a payment or refund is missing'):(df<0?'less in the bank: spending is missing':'more in the bank: an income or a transfer in is missing')}</span>`}${a.cur!==C.settings.base?`<span class="muted small">≈ ${fmt(Math.abs(exp)*fxOf(a.cur))}</span>`:''}${fundPayNote(id)}`}
 function reconCard(a,s){const id=a.id,d=D.cards[id]||{target:'',lines:[]},L=d.lines||[],owed=-s.bal[id],p=ui.pay[id]||{},from=p.from||(acc(C.settings.payDefault)?C.settings.payDefault:'')||a.payFrom||(C.accounts.find(x=>!isCard(x)&&!x.savings)||{}).id||'',df=draftDiff(id,s.bal),nPost=L.filter(l=>num(l.amt)>0).length;
-  const others=C.accounts.filter(x=>x.id!==id),m=monthOf(ui.dd||s.t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c)),drafted=new Set();Object.values(D.cards).forEach(c=>(c.lines||[]).forEach(l=>l.c&&drafted.add(l.c)));
+  const others=C.accounts.filter(x=>x.id!==id&&(vis(x)||L.some(l=>l.k==='to:'+x.id||l.k==='from:'+x.id))),m=monthOf(ui.dd||s.t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c)),drafted=new Set();Object.values(D.cards).forEach(c=>(c.lines||[]).forEach(l=>l.c&&drafted.add(l.c)));
   const bills=a.savings?[]:C.cats.filter(c=>c.kind==='bill'&&!paid.has(c.id)&&!drafted.has(c.id));
   return`<label class="f">${isCard(a)?'Amount owed in the bank app':'Balance in the bank app'}<input id="dt-in-${id}" type="text" inputmode="decimal" data-dr="${id}.target" data-n="1" value="${esc(d.target==null?'':d.target)}" placeholder="${isCard(a)?'what the card says you owe':'what the account says you have'}"></label>
   ${bills.length?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;align-items:center"><span class="muted small">Open bills, tap to add:</span>${bills.map(c=>`<button class="btn sm" style="background:var(--paper)" data-act="billLine" data-id="${id}" data-c="${c.id}">${esc(c.name)} ${+c.budget?(a.cur===C.settings.base?fmt(+c.budget):'≈'+fmt(+c.budget/fxOf(a.cur),a.cur)):''}</button>`).join('')}</div>`:''}
@@ -421,7 +425,7 @@ function saveStep(s,step){const v=savePlan(s);
   <div class="totals"><span>Total <b>${fmt(v.tot)}</b></span><span>${esc(v.from.name)} after <b class="${v.after<0?'neg':''}">${fmt(v.after,v.from.cur)}</b></span><button class="btn pri" data-act="moveSavings" ${v.tot>0&&v.after>=-0.5&&!ui.busy?'':'disabled'}>Record ${fmt(v.tot)} in transfers</button>${v.tot<=0?'<span class="tag ok">this payday is done</span>':v.after<-0.5?`<span class="tag warn">${esc(v.from.name)} does not have enough</span>`:''}</div>`)}
 function movements(s){const f=ui.filter;const L=shownTx();
   let out=0,inc=0;L.forEach(x=>{if(x.t==='expense')out+=x.base;if(x.t==='income')inc+=x.base});
-  return sec('Movements',`<span class="aside">${L.length} shown · out ${fmt(out)} · in ${fmt(inc)}</span>`,`<div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:8px"><input id="fq" type="text" placeholder="search notes or amounts: 120000, >50000, 1000-5000" data-b="filter.q" value="${esc(f.q)}" aria-label="Search notes"><select id="fa" data-b="filter.a" aria-label="Account">${opt('','All accounts',f.a)}${accOpts(f.a)}</select><select id="fc" data-b="filter.c" aria-label="Category">${catOpts(f.c,['expense','bill','income']).replace('Choose…','All categories')}</select>
+  return sec('Movements',`<span class="aside">${L.length} shown · out ${fmt(out)} · in ${fmt(inc)}</span>`,`<div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:8px"><input id="fq" type="text" placeholder="search notes or amounts: 120000, >50000, 1000-5000" data-b="filter.q" value="${esc(f.q)}" aria-label="Search notes"><select id="fa" data-b="filter.a" aria-label="Account">${opt('','All accounts',f.a)}${C.accounts.map(x=>opt(x.id,x.name+(x.hidden?' (hidden)':''),f.a)).join('')}</select><select id="fc" data-b="filter.c" aria-label="Category">${catOpts(f.c,['expense','bill','income']).replace('Choose…','All categories')}</select>
   <label class="f">From<input id="ffrom" type="date" data-b="filter.from" value="${esc(f.from)}"></label><label class="f">To<input id="fto" type="date" data-b="filter.to" value="${esc(f.to)}"></label></div>
   <div class="chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" data-act="span" data-v="period">This payday</button><button class="btn sm" data-act="span" data-v="month">This month</button><button class="btn sm" data-act="span" data-v="all">All time</button><label class="check" style="margin:0 0 0 auto;align-items:center"><input type="checkbox" data-act="selAll" data-kind="tx" ${selKey('tx','')&&ui.sel.keys.length&&ui.sel.keys.length===Math.min(300,L.length)?'checked':''}><span>Select all shown</span></label></div>
   ${selOn('tx','')?selBar('tx',''):'<p class="muted small" style="margin:0 0 6px">Tick movements to duplicate, re-categorize, copy or send them to a draft. Drag ⠿ onto the Add panel to reuse one. Shift-click selects a range.</p>'}
@@ -439,12 +443,12 @@ function setup(){const inp=(path,v,n,w)=>`<input id="s-${path.replace(/\./g,'-')
   const addB=(k,kind)=>`<button class="link sp" data-act="addRow" data-k="${k}"${kind?` data-kind="${kind}"`:''}>+ Add</button>`;
   const catTable=(kind,title,amtLabel,due)=>sec(title,addB('cats',kind),`<div class="scroll"><table style="min-width:${due?380:300}px"><tr><th>Name</th><th>${amtLabel}</th>${due?'<th>Due day</th>':''}<th></th></tr>
     ${C.cats.map((c,i)=>c.kind!==kind?'':`<tr><td>${inp('cats.'+i+'.name',c.name)}</td><td>${inp('cats.'+i+'.budget',c.budget,1,120)}</td>${due?`<td>${inp('cats.'+i+'.due',c.due,1,60)}</td>`:''}<td class="r">${del('cats',i)}</td></tr>`).join('')}</table></div>`);
-  return sec('Accounts and cards',addB('accounts'),`<div class="scroll"><table style="min-width:860px"><tr><th>Name</th><th>Type</th><th>Currency</th><th>Starting balance (cards: owed)</th><th>Holds fund money</th><th>Earns interest</th><th>Cut day</th><th>Pay day</th><th></th></tr>
+  return sec('Accounts and cards',addB('accounts'),`<div class="scroll"><table style="min-width:920px"><tr><th>Name</th><th>Type</th><th>Currency</th><th>Starting balance (cards: owed)</th><th>Holds fund money</th><th>Earns interest</th><th>Cut day</th><th>Pay day</th><th>Hide</th><th></th></tr>
   ${C.accounts.map((a,i)=>`<tr><td>${inp('accounts.'+i+'.name',a.name)}</td><td><select id="s-ak-${i}" data-cfg="accounts.${i}.kind">${['bank','cash','certificate','card'].map(k=>opt(k,k==='card'?'Credit card':k[0].toUpperCase()+k.slice(1),a.kind)).join('')}</select></td>
   <td><select id="s-ac-${i}" data-cfg="accounts.${i}.cur">${[...new Set([C.settings.base,'USD','CRC',a.cur])].map(c=>opt(c,c,a.cur)).join('')}</select></td><td>${inp('accounts.'+i+'.open',a.open,1,130)}</td>
-  <td>${isCard(a)?'':`<input id="s-as-${i}" type="checkbox" data-cfg="accounts.${i}.savings" ${a.savings?'checked':''} aria-label="Holds fund money">`}</td><td>${isCard(a)?'':`<input id="s-ai-${i}" type="checkbox" data-cfg="accounts.${i}.interest" ${a.interest?'checked':''} aria-label="Earns interest">`}</td><td>${isCard(a)?inp('accounts.'+i+'.cut',a.cut,1,56):''}</td><td>${isCard(a)?inp('accounts.'+i+'.pay',a.pay,1,56):''}</td><td class="r">${del('accounts',i)}</td></tr>`).join('')}</table></div>
+  <td>${isCard(a)?'':`<input id="s-as-${i}" type="checkbox" data-cfg="accounts.${i}.savings" ${a.savings?'checked':''} aria-label="Holds fund money">`}</td><td>${isCard(a)?'':`<input id="s-ai-${i}" type="checkbox" data-cfg="accounts.${i}.interest" ${a.interest?'checked':''} aria-label="Earns interest">`}</td><td>${isCard(a)?inp('accounts.'+i+'.cut',a.cut,1,56):''}</td><td>${isCard(a)?inp('accounts.'+i+'.pay',a.pay,1,56):''}</td><td><input id="s-ah-${i}" type="checkbox" data-cfg="accounts.${i}.hidden" ${a.hidden?'checked':''} aria-label="Hide ${esc(a.name)}" title="Hide from lists and pickers; history stays"></td><td class="r">${del('accounts',i)}</td></tr>`).join('')}</table></div>
   ${ui.curConv?curConvPanel():''}
-  <p class="muted small">Cut day is when the statement closes. Pay day is the bank's due date. Both are days of the month and only drive reminders.</p>`)+
+  <p class="muted small">Hide keeps an account's history and its place in totals but takes it out of Drafts, Payday, Home and the pickers. It comes back by itself if it gets draft lines. Cut day is when the statement closes. Pay day is the bank's due date. Both are days of the month and only drive reminders.</p>`)+
   `<div class="grid2">${catTable('expense','Spending categories','Monthly budget')}${catTable('bill','Bills and subscriptions','Monthly amount',1)}${catTable('income','Income','Expected per month')}
   ${sec('Funds',addB('funds'),`<div class="scroll"><table style="min-width:480px"><tr><th>Name</th><th>Goal</th><th>Starting amount</th><th>Monthly plan</th><th></th></tr>
   ${C.funds.map((f,i)=>isLoan(f)?'':`<tr><td>${inp('funds.'+i+'.name',f.name)}</td><td>${inp('funds.'+i+'.goal',f.goal,1,100)}</td><td>${inp('funds.'+i+'.open',f.open,1,100)}</td><td>${inp('funds.'+i+'.monthly',f.monthly,1,90)}</td><td class="r">${del('funds',i)}</td></tr>`).join('')}</table></div>${loanList().length?'<p class="muted small">Loans are managed in the <button class="link" data-act="go" data-v="loans">Loans</button> tab.</p>':''}`)}
@@ -563,7 +567,7 @@ function groupHead(id,g,gi,idx){const a=acc(id),L=(D.cards[id]||{}).lines||[],to
   if(!g)return`<tr class="grp ungrp" data-grp="" data-acc="${id}"><td colspan="8"><div class="grph">${gcb}<span class="gname muted">Not in a group</span><span class="gtot">${show}</span></div></td></tr>`;
   const src=acc(g.from),p=`${id}.groups.${gi}`,byFund=!!(g.f&&src&&src.savings),fb=fundBals(),sav=C.accounts.filter(x=>!isCard(x)&&x.savings);
   const pay=isCard(a)?`<label class="gf">Pay from<select id="dg-${id}-${gi}-pay" data-gpay="${id}|${gi}"><option value="">Not paying yet</option>
-      <optgroup label="Accounts">${C.accounts.filter(x=>!isCard(x)&&!x.savings).map(x=>opt(x.id,x.name,byFund?'':g.from)).join('')}</optgroup>
+      <optgroup label="Accounts">${visAccs().filter(x=>!isCard(x)&&!x.savings).map(x=>opt(x.id,x.name,byFund?'':g.from)).join('')}</optgroup>
       ${C.funds.length&&sav.length?`<optgroup label="Funds">${goalFunds().map(f=>opt('fund:'+f.id,f.name+' ('+fmt(fb[f.id]||0)+')',byFund?'fund:'+g.f:'')).join('')}<option value="__newfund">+ New fund…</option></optgroup>`:''}</select></label>
       ${byFund?`<label class="gf">held in<select id="dg-${id}-${gi}-from" data-dr="${p}.from">${sav.map(x=>opt(x.id,x.name,g.from)).join('')}</select></label>`:''}`
     :`<label class="gf">Covered by fund<select id="dg-${id}-${gi}-f" data-dr="${p}.f">${fundOpts(g.f,'No fund')}</select></label>`;
@@ -665,7 +669,7 @@ function bulkSet(f,v){if(!v)return render();
   if(ui.sel.kind==='tx'&&f==='c'){const c=cat(v),X=selTx().filter(x=>(x.t==='expense'&&c.kind!=='income')||(x.t==='income'&&c.kind==='income')),old=X.map(clone);
     (async()=>{const news=X.map(x=>{const y=clone(x);y.c=v;return y});for(const y of news)await putTx(clone(y));ui.freshSet={ids:X.map(x=>x.id),t:Date.now()};render();
       toastU(plural(X.length,'movement')+' now in '+c.name+(X.length<ui.sel.keys.length?' (transfers and other types were left alone)':''),async()=>{for(const o of old)await putTx(clone(o))},async()=>{for(const y of news)await putTx(clone(y))})})()}}
-function selBar(kind,id){const others=C.accounts.filter(x=>x.id!==id);
+function selBar(kind,id){const others=visAccs().filter(x=>x.id!==id);
   if(kind==='draft'){const L=selLines(),a=acc(id),sum=L.reduce((t,l)=>t+lineEff(l),0);
     return`<div class="selbar" role="toolbar" aria-label="Selected lines"><b>${plural(L.length,'line')}</b><span class="selsum">${fmt(Math.abs(sum),a.cur)}</span>
     <button class="btn sm pri" data-act="post" data-id="${id}" data-only="1">Post ${plural(L.filter(l=>num(l.amt)>0).length,'line')}</button><button class="btn sm" data-act="selDup" title="Ctrl+D">Duplicate</button><button class="btn sm" data-act="selCopy" title="Ctrl+C">Copy</button>
@@ -1103,7 +1107,7 @@ Object.assign(acts,{payOpenT(d){ui.payOpen=ui.payOpen||{};ui.payOpen[d.id]=!ui.p
 const accTouch={};function touchAcc(id){if(id&&acc(id))accTouch[id]=Date.now()}
 let accwOpen=(()=>{try{return localStorage.getItem('accw')!=='0'}catch(e){return true}})(),accwAll=false;
 function accLast(id){let t=accTouch[id]||0;if(!t)T.forEach(x=>{if((x.a===id||x.to===id)&&(x.ts||0)>t)t=x.ts||0});return t}
-function accRows(){const bal=balances();return C.accounts.map(a=>{const d=D.cards[a.id]||{},n=(d.lines||[]).filter(l=>num(l.amt)>0).length,has=d.target!==''&&d.target!=null,df=draftDiff(a.id,bal),exp=r2(bal[a.id]+effSum(a.id));
+function accRows(){const bal=balances();return visAccs().map(a=>{const d=D.cards[a.id]||{},n=(d.lines||[]).filter(l=>num(l.amt)>0).length,has=d.target!==''&&d.target!=null,df=draftDiff(a.id,bal),exp=r2(bal[a.id]+effSum(a.id));
   return{a,n,has,df,exp,bank:has?num(d.target):null,last:accLast(a.id),active:has||n>0||!!accTouch[a.id]}}).sort((x,y)=>y.last-x.last)}
 function updAccW(){if(!me||!loaded)return;let w=$('accw');const rail=null;
   if(w&&((rail&&w.parentNode===document.body)||(!rail&&w.parentNode!==document.body))){w.remove();w=null}
