@@ -331,3 +331,15 @@ body.desk-open .accw{right:auto;left:18px}
 @media(max-width:900px){.accw{width:calc(100vw - 24px);right:12px;bottom:12px}body.desk-open .accw{display:none}}
 
 .grph .gsel{margin-right:4px;flex:none}
+
+.accw.docked{position:static;width:auto;max-height:none;margin-top:14px;animation:none;box-shadow:none}
+.accw.docked .aw-list{max-height:none}
+.accw.docked.min{margin-top:10px}
+.accw.docked .aw-cols{display:none}
+.accw.docked .aw-r{grid-template-columns:10px minmax(0,1fr) auto;row-gap:1px;padding:7px 6px}
+.accw.docked .aw-n{grid-column:2;grid-row:1}
+.accw.docked .aw-v{grid-column:2;grid-row:2;text-align:left;font-size:12px;color:var(--muted)}
+.accw.docked .aw-b{grid-column:3;grid-row:1/span 2;font-size:12.5px}
+.accw.docked .aw-sub{grid-column:2/-1;grid-row:3}
+.accw.docked .dot{grid-row:1/span 2}
+.accw.docked .aw-h{padding:10px 8px 6px}
