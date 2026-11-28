@@ -364,20 +364,20 @@ function deskHtml(s){if(!C.accounts.length)return'<header class="sh"><h2>Add a m
   <button class="btn pri" data-act="addTx" style="width:100%;margin-top:14px;padding:12px;border-radius:14px">Add</button>
   ${rec.length?`<div style="margin-top:18px"><h2 style="margin-bottom:6px;font-size:14px">Just added</h2>${rec.map(txRow).join('')}</div>`:''}`}
 
-function paceChart(s){const W=640,H=170,px=8,py=16,n=s.len,days=[];let cum=0;const by={};
+// Spending against budget: three plain numbers, one bar, and what you spent each day against an even daily share.
+function paceChart(s){const n=Math.max(1,s.len),by={};
   T.forEach(x=>{if(x.t==='expense'&&inR(x,s.r)&&!x.f&&(cat(x.c)||{}).kind!=='bill')by[x.d]=(by[x.d]||0)+x.base});
-  for(let i=0;i<Math.min(s.done,n);i++){cum+=by[addDays(s.r.start,i)]||0;days.push(cum)}
-  const max=Math.max(s.budget,cum,1),X=i=>px+(n>1?i/(n-1):0)*(W-2*px),Y=v=>H-py-(v/max)*(H-2*py);
-  const pts=days.map((v,i)=>X(i).toFixed(1)+','+Y(v).toFixed(1));
-  const area=days.length?`M${X(0)},${Y(0)} L${pts.join(' L')} L${X(days.length-1)},${Y(0)} Z`:'';
-  const lx=days.length?X(days.length-1):X(0),ly=days.length?Y(cum):Y(0),col=cum>s.budget?'var(--red)':'var(--accent)';
-  return`<div class="scroll"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:320px" role="img" aria-label="Cumulative spending compared with an even pace to ${fmt(s.budget)}">
-  ${[0,.5,1].map(f=>`<line x1="${px}" x2="${W-px}" y1="${Y(max*f)}" y2="${Y(max*f)}" stroke="var(--rule)" stroke-width="1"/><text x="${px}" y="${Y(max*f)-4}" font-size="10" fill="var(--muted)">${fmt(max*f)}</text>`).join('')}
-  <line x1="${X(0)}" y1="${Y(0)}" x2="${X(n-1)}" y2="${Y(s.budget)}" stroke="var(--muted)" stroke-dasharray="2 6" stroke-width="1.5" stroke-linecap="round"/>
-  <text x="${W-px}" y="${Math.max(11,Y(s.budget)-6)}" text-anchor="end" font-size="10" fill="var(--muted)">even pace to ${fmt(s.budget)}</text>
-  ${area?`<path d="${area}" fill="var(--accent)" opacity=".13"/><polyline class="draw" pathLength="1" points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="${lx}" cy="${ly}" r="4.5" fill="var(--paper)" stroke="${col}" stroke-width="2"/><text x="${Math.min(W-px,Math.max(60,lx))}" y="${Math.max(11,ly-10)}" text-anchor="${lx>W/2?'end':'start'}" font-size="11" font-weight="600" fill="var(--ink)">${fmt(cum)} ${s.past?'total':'today'}</text>`:''}
-  <text x="${px}" y="${H-2}" font-size="10" fill="var(--muted)">${nice(s.r.start)}</text><text x="${W-px}" y="${H-2}" text-anchor="end" font-size="10" fill="var(--muted)">${nice(s.r.end)}</text></svg></div>`}
+  const done=Math.min(s.done,n),days=Array.from({length:n},(_,i)=>{const d=addDays(s.r.start,i);return{d,v:by[d]||0,past:i<done}});
+  const spent=days.filter(x=>x.past).reduce((a,x)=>a+x.v,0),daily=Math.round(s.budget/n),paceNow=Math.round(s.budget/n*done),left=s.budget-spent;
+  const daysLeft=s.past?0:Math.max(1,n-done+1),perDay=Math.round(s.past?left:left/daysLeft),over=spent>paceNow;
+  const top=Math.max(daily*1.6,...days.map(x=>x.v),1),pct=v=>Math.min(100,v/top*100);
+  const bars=days.map(x=>`<span class="pd${x.past?'':' fut'}${x.v>daily?' hi':''}${x.d===s.t?' now':''}" title="${nice(x.d)}: ${fmt(x.v)}"><i style="height:${x.past?Math.max(x.v?3:0,pct(x.v)):0}%"></i></span>`).join('');
+  return`<div class="pace3"><div><span>Spent so far</span><b>${fmt(spent)}</b><small>of ${fmt(s.budget)}</small></div>
+  <div><span>${s.past?'Even pace for the period':'Even pace by today'}</span><b>${fmt(paceNow)}</b><small>${over?`<span class="neg">${fmt(spent-paceNow)} ahead of pace</span>`:`${fmt(paceNow-spent)} under pace`}</small></div>
+  <div><span>${s.past?'Left over':'You can spend per day'}</span><b class="${perDay<0?'neg':''}">${fmt(perDay)}</b><small>${s.past?'at the end of the period':`for the next ${daysLeft} day${daysLeft===1?'':'s'}`}</small></div></div>
+  <div class="pbar" role="img" aria-label="${fmt(spent)} spent of ${fmt(s.budget)}"><i class="${spent>s.budget?'neg':''}" style="width:${Math.min(100,s.budget?spent/s.budget*100:0)}%"></i>${s.past?'':`<em style="left:${Math.min(100,paceNow/(s.budget||1)*100)}%" title="Even pace by today"></em>`}</div>
+  <div class="pdays"><div class="pline" style="bottom:${pct(daily)}%"><span>even share ${fmt(daily)}/day</span></div>${bars}</div>
+  <div class="paxis"><span>${nice(s.r.start)}</span><span class="muted">each bar is one day’s spending (bills and fund-covered spends not included)</span><span>${nice(s.r.end)}</span></div>`}
 
 function txForm(o,p){const types=[['expense','Spend'],['income','Income'],['transfer','Transfer'],feat('funds')&&['fund','Fund']].filter(Boolean);if(o.t==='fund'&&!feat('funds'))o.t='expense';const a=acc(o.a),to=acc(o.to),xc=o.t==='transfer'&&a&&to&&a.cur!==to.cur,role=fundRole(o);
   return`<div class="form"><div class="seg" role="group" aria-label="Type">${types.map(t=>`<button data-act="set" data-path="${p}.t" data-val="${t[0]}" class="${o.t===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>
