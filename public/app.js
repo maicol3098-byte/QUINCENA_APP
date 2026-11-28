@@ -436,7 +436,7 @@ function funds(s){return`<div class="strip"><div class="cell"><div class="l">In 
   ${fxSec()}
   ${interestSec()}
   ${sec('Funds','<span class="aside">a fund grows when you transfer into savings and shrinks when you pay from savings</span>',goalFunds().map(f=>{const v=s.fb[f.id],g=+f.goal||0,pct=g>0?Math.max(0,Math.min(100,v/g*100)):0,left=g-v,mo=+f.monthly>0&&left>0?Math.ceil(left/f.monthly):null;
-    return`<div class="brow"><span class="n">${esc(f.name)} ${v<0?'<span class="tag warn">lent out</span>':g&&v>=g?'<span class="tag ok">reached</span>':''}</span><div>${g?`<div class="bar"><i data-k="fb-${f.id}" data-w="${pct.toFixed(1)}"></i></div>`:''}<div class="m" style="margin-top:4px">${g?`${Math.round(pct)}% of ${fmt(g)}${left>0?' · '+fmt(left)+' to go':''}${mo?' · about '+mo+' month'+(mo>1?'s':'')+' at '+fmt(+f.monthly)+'/mo':''}`:(v<0?'money owed back to you':'no goal set')}</div></div><span class="a"><b class="${v<0?'neg':''}" style="font-size:14px">${fmt(v)}</b></span></div>`}).join('')||'<p class="muted">Add funds in Setup.</p>')}`}
+    return`<div class="brow"><span class="n">${esc(f.name)} ${v<0?'<span class="tag warn">lent out</span>':g&&v>=g?'<span class="tag ok">reached</span>':''}</span><div>${g?`<div class="bar"><i data-k="fb-${f.id}" data-w="${pct.toFixed(1)}"></i></div>`:''}<div class="m" style="margin-top:4px">${g?`${Math.round(pct)}% of ${fmt(g)}${left>0?' · '+fmt(left)+' to go':''}${mo?' · about '+mo+' month'+(mo>1?'s':'')+' at '+fmt(+f.monthly)+'/mo':''}`:(v<0?'money owed back to you':'no goal set')}</div></div><span class="a"><b class="${v<0?'neg':''}" style="font-size:14px">${fmt(v)}</b><button class="link fh-t" data-act="fundHist" data-id="${f.id}">${ui.fundHist===f.id?'Hide history':'History'}</button></span></div>${ui.fundHist===f.id?fundHistory(f):''}`}).join('')||'<p class="muted">Add funds in Setup.</p>')}`}
 
 function setup(){const inp=(path,v,n,w)=>`<input id="s-${path.replace(/\./g,'-')}" type="text" ${n?'inputmode="decimal" data-n="1"':''} data-cfg="${path}" value="${esc(v==null?'':v)}"${w?` style="width:${w}px"`:''}>`;
   const del=(k,i)=>`<button class="btn sm danger" data-act="del" data-k="${k}" data-i="${i}">${ui.confirm===k+i?'Confirm':'×'}</button>`;
@@ -548,12 +548,15 @@ function importSec(){const d=imp.data,row=(n,a,b,cur)=>`<tr><td>${esc(n)}</td><t
 function intCat(make){let c=C.cats.find(c=>c.kind==='income'&&/^inter/i.test(c.name));if(!c&&make){c={id:uid(),name:'Interest',kind:'income',budget:''};C.cats.push(c);saveCfg()}return c}
 function interestSec(){const ic=intCat(),L=ic?T.filter(x=>x.t==='income'&&x.c===ic.id):[],accs=C.accounts.filter(a=>a.interest);if(!L.length&&!accs.length)return'';
   const t=today(),ym=t.slice(0,7),y=t.slice(0,4),by={},mon={};let m=0,yr=0,all=0;L.forEach(x=>{all+=x.base;if(x.d.slice(0,4)===y)yr+=x.base;if(x.d.slice(0,7)===ym)m+=x.base;by[x.a]=(by[x.a]||0)+x.base;mon[x.d.slice(0,7)]=(mon[x.d.slice(0,7)]||0)+x.base});
+  /* interest you set aside by hand before Moneta: the starting amount of the fund that receives an account's interest */
+  const seen=new Set(),pri=[];accs.forEach(a=>{const f=fund(a.intFund);if(f&&!seen.has(f.id)&&+f.open>0){seen.add(f.id);pri.push({a,f,v:+f.open})}});
+  const sy=String(C.settings.start||t).slice(0,4);pri.forEach(p=>{all+=p.v;if(sy===y)yr+=p.v;by[p.a.id]=(by[p.a.id]||0)+p.v});
   const keys=[];for(let i=11;i>=0;i--){const d=pd(t);keys.push(iso(new Date(d.getFullYear(),d.getMonth()-i,1)).slice(0,7))}const max=Math.max(1,...keys.map(k=>mon[k]||0));
   const ids=[...new Set([...accs.map(a=>a.id),...Object.keys(by)])];
   return sec('Interest earned',`<span class="aside">money your accounts paid you for keeping it there</span>`,`<div class="strip" style="margin-bottom:14px"><div class="cell" style="box-shadow:none;background:var(--soft)"><div class="l">This month</div><div class="v">${N('i-m',m)}</div></div><div class="cell" style="box-shadow:none;background:var(--soft)"><div class="l">This year</div><div class="v">${N('i-y',yr)}</div></div><div class="cell" style="box-shadow:none;background:var(--soft)"><div class="l">All time</div><div class="v">${N('i-a',all)}</div></div></div>
   <div class="cols12" role="img" aria-label="Interest by month for the last twelve months">${keys.map(k=>`<div class="colb" title="${fmt(mon[k]||0)}"><div class="colt"><i style="height:${((mon[k]||0)/max*100).toFixed(1)}%"></i></div><span>${pd(k+'-01').toLocaleDateString('en-US',{month:'short'})}</span></div>`).join('')}</div>
   ${ids.map(id=>{const a=acc(id);return a?`<div class="row"><div class="t">${esc(a.name)}</div><span class="lead"></span><div class="v">${fmt(by[id]||0,a.cur)}</div></div>`:''}).join('')}
-  ${L.length?'':'<p class="muted small">Nothing recorded yet. On Payday, when one of these accounts holds more than your lines add up to, add the difference as interest.</p>'}`)}
+  ${pri.length?`<p class="muted small">Includes ${pri.map(p=>fmt(p.v)+' you set aside in the '+esc(p.f.name)+' fund before Moneta').join(' and ')}, counted in ${sy} but not in any one month.</p>`:''}${L.length||pri.length?'':'<p class="muted small">Nothing recorded yet. On Payday, when one of these accounts holds more than your lines add up to, add the difference as interest.</p>'}`)}
 
 /* ---------- groups inside a draft: split lines by who pays them ---------- */
 function dGroups(id){const dr=D.cards[id];return dr&&Array.isArray(dr.groups)?dr.groups:[]}
@@ -1148,3 +1151,20 @@ function txMatch(x,q){const amts=[x.amt,x.toAmt,x.base].filter(v=>v!=null&&isFin
     if((m=/^([₡$]?[\d.,]+)\s*(?:-|–|\.\.)\s*([₡$]?[\d.,]+)$/.exec(t))){const lo=nv(m[1]),hi=nv(m[2]);return amts.some(a=>a>=Math.min(lo,hi)&&a<=Math.max(lo,hi))}
     if(/^[₡$]?[\d][\d.,]*$/.test(t)){const v=nv(t),dig=t.replace(/[^\d.]/g,'');return amts.some(a=>Math.abs(a-v)<0.005||String(r2(a)).includes(dig))||text.includes(t)}
     return text.includes(t)})}
+
+/* ---------- fund history: what went in, what came out, month by month ---------- */
+function fundFlow(f){const R=[];T.forEach(x=>{let d=0;if(x.t==='fund'){if(x.f===f.id)d=x.amt;else if(x.ff===f.id)d=-x.amt;else return}else if(x.f===f.id)d=fundDelta(x);else return;if(d)R.push({x,d:r2(d)})});return R.sort((a,b)=>a.x.d<b.x.d?-1:a.x.d>b.x.d?1:0)}
+function fundHistory(f){const R=fundFlow(f),open=+f.open||0,y=today().slice(0,4),mon={};
+  R.forEach(r=>{const k=r.x.d.slice(0,7),m=mon[k]=mon[k]||{in:0,out:0};if(r.d>0)m.in+=r.d;else m.out-=r.d});
+  const start=String(C.settings.start||(R[0]||{x:{d:today()}}).x.d).slice(0,7),keys=[];for(let k=start;k<=today().slice(0,7)&&keys.length<36;k=ymAdd(k,1))keys.push(k);
+  let bal=open,peak={v:open,k:start};const rows=keys.map(k=>{const m=mon[k]||{in:0,out:0};bal=r2(bal+m.in-m.out);if(bal>peak.v)peak={v:bal,k};return{k,in:r2(m.in),out:r2(m.out),bal}});
+  const yIn=r2(rows.filter(r=>r.k.startsWith(y)).reduce((t,r)=>t+r.in,0)),yOut=r2(rows.filter(r=>r.k.startsWith(y)).reduce((t,r)=>t+r.out,0)),allIn=r2(rows.reduce((t,r)=>t+r.in,0)),allOut=r2(rows.reduce((t,r)=>t+r.out,0));
+  const mx=Math.max(1,...rows.map(r=>Math.max(r.in,r.out)));
+  const big=R.filter(r=>r.d<0).sort((a,b)=>a.d-b.d).slice(0,5);
+  return`<div class="fhist"><div class="strip fh-strip"><div class="cell"><div class="l">Put in ${y}</div><div class="v sm">${fmt(yIn)}</div></div><div class="cell"><div class="l">Taken out ${y}</div><div class="v sm">${fmt(yOut)}</div></div>
+  <div class="cell"><div class="l">Net ${y}</div><div class="v sm ${yIn-yOut<0?'neg':''}">${fmt(r2(yIn-yOut))}</div></div><div class="cell"><div class="l">Highest</div><div class="v sm">${fmt(peak.v)}</div><div class="s">${ymName(peak.k)}</div></div></div>
+  <p class="muted small" style="margin:6px 0 10px">Started at ${fmt(open)}${open?' (before Moneta)':''} · all time put in ${fmt(allIn)}, taken out ${fmt(allOut)}, now ${fmt(r2(open+allIn-allOut))}.</p>
+  <div class="fh-rows"><div class="fh-r th"><span>Month</span><span>In</span><span>Out</span><span class="r">End of month</span></div>${rows.slice().reverse().map(r=>`<div class="fh-r"><span>${ymName(r.k).replace(/ \d{4}$/,r.k.startsWith(y)?'':' '+r.k.slice(0,4))}</span>
+  <span class="fh-b"><i class="in" style="width:${(r.in/mx*100).toFixed(1)}%"></i><em>${r.in?fmt(r.in):''}</em></span><span class="fh-b"><i class="out" style="width:${(r.out/mx*100).toFixed(1)}%"></i><em>${r.out?fmt(r.out):''}</em></span><span class="r fig">${fmt(r.bal)}</span></div>`).join('')}</div>
+  ${big.length?`<p class="small" style="margin:12px 0 4px"><b>Biggest withdrawals</b></p>${big.map(r=>`<div class="fh-w"><span class="muted">${nice(r.x.d)}</span><span>${esc(r.x.n||(cat(r.x.c)||{}).name||'')}</span><b class="fig neg">${fmt(r.d)}</b></div>`).join('')}`:''}</div>`}
+Object.assign(acts,{fundHist(d){ui.fundHist=ui.fundHist===d.id?'':d.id;render()}});
