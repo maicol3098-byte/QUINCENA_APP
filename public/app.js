@@ -264,6 +264,7 @@ function home(s){if(!C.accounts.length)return sec('Nothing set up yet','',`<p cl
     <div class="cell"><div class="l">After cards</div><div class="v ${s.avail-s.owed-s.drafted<0?'neg':''}">${N('after',s.avail-s.owed-s.drafted)}</div><div class="s">Available minus card debt</div></div>
     <div class="cell"><div class="l">In funds</div><div class="v">${N('funds',s.fundsReal)}</div><div class="s">${Math.abs(s.drift)<1?(s.lentOut?'Savings plus '+fmt(s.lentOut)+' owed to you':'Matches savings accounts'):'Off by '+fmt(Math.abs(s.drift))}</div></div>${nsd}
   </div>
+  ${ui.off===0?homePlan(s):''}
   ${sec('Needs attention',`<span class="aside">${F.filter(f=>f.lv==='bad'||f.lv==='warn').length||'nothing'} to resolve</span>`,flagRows||'<div class="flag ok"><span class="stamp">Clear</span><span>No budget, card or bill needs you right now.</span></div>')}
   ${sec('Budgets','<span class="aside">the mark shows an even pace for today</span>',(exp.map(c=>barRow('b-'+c.id,c.name,s.sp.m[c.id]||0,budgetOf(c),s.elapsed)).join('')||'<p class="muted">Add spending categories in Setup.</p>')+(s.sp.m['']?barRow('b-none','Uncategorized',s.sp.m[''],0,null):''))}
   ${sec('Spending against budget',`<span class="aside">${lab}</span>`,paceChart(s))}
@@ -1199,3 +1200,76 @@ function txView(x,f){f=f||{};const ta=acc(x.to),fa=acc(x.a),pay=x.t==='transfer'
     if(k==='move'&&x.f&&fund(x.f))note='to savings · '+fund(x.f).name}
   const sign=covered?(k==='spend'?'−':''):e<0?'−':e>0?'+':'',neutral=!e&&!covered;
   return{k,lbl,e:r2(e),covered,note,txt:(neutral&&k!=='adjust'?(k==='pay'?'↘ ':'↔ '):sign)+fmt(Math.abs(amt),cu).replace('−',''),cls:covered?'muted':e>0?'pos':e<0?'negv':'muted'}}
+
+/* ---------- Home: plan for this quincena, advice, and what the last ones teach ---------- */
+const isInterest=x=>{const c=cat(x.c);return!!(c&&c.kind==='income'&&/^inter/i.test(c.name))};
+function rangeSum(r){const o={inc:0,interest:0,spend:0,fromFunds:0,bills:0,cat:{},big:[],toSav:0,fin:0,fout:0,days:0,spendDays:new Set()};
+  const last=r.end<today()?r.end:today();o.days=Math.max(0,dayDiff(r.start,last)+1);
+  T.forEach(x=>{if(!inR(x,r))return;const c=cat(x.c);
+    if(x.t==='income'){if(isInterest(x))o.interest+=x.base;else if(!(fund(x.f)&&isLoan(fund(x.f))))o.inc+=x.base}
+    else if(x.t==='expense'){if(fund(x.f)&&isLoan(fund(x.f)))return;if(x.f)o.fromFunds+=x.base;else{o.spend+=x.base;o.cat[x.c||'']=(o.cat[x.c||'']||0)+x.base;if(c&&c.kind==='bill')o.bills+=x.base}o.big.push(x);if(!c||c.kind!=='bill')o.spendDays.add(x.d)}
+    else if(x.t==='transfer'&&!isSav(x.a)&&isSav(x.to))o.toSav+=x.base;
+    if(x.t!=='fund'&&x.f&&fund(x.f)&&!isLoan(fund(x.f))){const d=x.t==='expense'&&!fundDelta(x)?-x.base:fundDelta(x);if(d>0)o.fin+=d;else o.fout-=d}});
+  o.big=o.big.sort((p,q)=>q.base-p.base).slice(0,3);for(const k of['inc','interest','spend','fromFunds','bills','toSav','fin','fout'])o[k]=r2(o[k]);return o}
+function prevPeriods(n){const L=[];let p=periodOf(today());for(let i=0;i<n;i++){p=periodOf(addDays(p.start,-1));L.push(p)}return L}
+const perPay=()=>1/Math.max(1,paydays().length||1);
+function homePlan(s){const t=today(),P0=periodOf(t),P1=periodOf(addDays(P0.start,-1)),M0=monthOf(t),M1=monthOf(addDays(M0.start,-1)),next=monthOf(addDays(M0.end,1));
+  const daysLeft=Math.max(1,dayDiff(t,P0.end)+1),f=perPay(),exp=C.cats.filter(c=>c.kind==='expense'),bills=C.cats.filter(c=>c.kind==='bill'&&+c.budget>0);
+  const varBudget=r2(exp.reduce((a,c)=>a+(+c.budget||0),0)*f),billMonth=r2(bills.reduce((a,c)=>a+(+c.budget||0),0));
+  /* money already spoken for in this quincena */
+  const owed=r2(s.owed+s.drafted),plansDue=C.plans.map(p=>({p,i:planInfo(p,t)})).filter(o=>!o.i.done&&o.i.st!=='paid'&&o.i.st!=='drafted'&&o.i.due>=t&&o.i.due<=P0.end).map(o=>({name:o.p.name+(o.i.total?' ('+o.i.next+'/'+o.i.total+')':''),amt:r2(o.i.amt*fxOf(curOf(o.p.acc))),due:o.i.due,fromFund:!!o.p.fund}));
+  const plansCash=r2(plansDue.filter(o=>!o.fromFund).reduce((a,o)=>a+o.amt,0)),sv=savePlan(s),saveTot=r2(sv.tot||0);
+  const monthStarts=next.start<=P0.end,paidNow=new Set(T.filter(x=>x.t==='expense'&&inR(x,M0)).map(x=>x.c));
+  /* bills: you pay them on paydays, so a bill belongs to the quincena that contains the day you usually pay it,
+     and it is done if you already paid it since this payday. Bills paid from a fund, bills that match a monthly payment,
+     and bills with no recent history (usually charged to a card) are left out. */
+  const fromFundBill=c=>{const L=T.filter(x=>x.t==='expense'&&x.c===c.id).sort((p,q)=>p.d<q.d?1:-1).slice(0,3);return L.length&&L.filter(x=>x.f).length>=Math.ceil(L.length/2)};
+  const isPlanBill=c=>C.plans.some(p=>Math.abs((+p.amt||0)-(+c.budget||0))<=(+c.budget||0)*0.05);
+  const typDay=c=>{if(+c.due)return +c.due;const since=addDays(t,-125),ds=T.filter(x=>x.t==='expense'&&x.c===c.id&&x.d>=since).map(x=>+x.d.slice(8,10)).sort((p,q)=>p-q);return ds.length>=2?ds[Math.floor(ds.length/2)]:0};
+  const occ=(d,m)=>iso(new Date(+m.slice(0,4),+m.slice(5,7)-1,Math.min(d,new Date(+m.slice(0,4),+m.slice(5,7),0).getDate())));
+  const paidSince=c=>T.some(x=>x.t==='expense'&&x.c===c.id&&x.d>=addDays(P0.start,-3)&&x.d<=t);
+  const dueBills=bills.filter(c=>!fromFundBill(c)&&!isPlanBill(c)).map(c=>({c,d:typDay(c)})).filter(o=>o.d&&[M0.start,next.start].some(m=>{const x=occ(o.d,m);return x>=P0.start&&x<=P0.end})&&!paidSince(o.c));
+  const billsLeft=r2(dueBills.reduce((a,o)=>a+(+o.c.budget||0),0)),billsDone=bills.filter(c=>paidSince(c)).map(c=>c.name);
+  const free=r2(s.avail-owed-plansCash-saveTot-billsLeft),perDay=r2(free/daysLeft);
+  const row=(l,v,note,cls)=>`<div class="pl-row ${cls||''}"><span>${l}${note?`<small>${note}</small>`:''}</span><b class="fig">${v}</b></div>`;
+  const plan=`<div class="hp-plan">${row('In your everyday accounts',fmt(s.avail),'Moody\'s and cash today')}
+    ${owed>=1?row('Cards still owed','−'+fmt(owed),visAccs().filter(isCard).filter(a=>-s.bal[a.id]+draftSum(a.id)>0.5).map(a=>esc(a.name)+' '+fmt(-s.bal[a.id]+draftSum(a.id),a.cur)).join(' · ')):''}
+    ${plansDue.map(o=>row(esc(o.name),o.fromFund?'from fund':'−'+fmt(o.amt),'due '+nice(o.due),o.fromFund?'muted':'')).join('')}
+    ${billsLeft>=1?row('Bills still to pay','−'+fmt(billsLeft),dueBills.map(o=>esc(o.c.name)+' ~'+o.d).join(', ')+' (the day you usually pay)'):''}${billsDone.length?row('Bills already paid this payday','✓',billsDone.map(esc).join(', '),'muted'):''}
+    ${saveTot>=1?row('Savings plan for this payday','−'+fmt(saveTot),sv.planned.map(x=>esc(x.name)).join(', ')):''}
+    ${row('Free to spend until '+nice(P0.end),fmt(free),fmt(Math.max(0,perDay))+' a day for '+daysLeft+' day'+(daysLeft===1?'':'s'),'tot '+(free<0?'neg':''))}</div>`;
+  /* advice */
+  const A=[],add=(lv,html)=>A.push({lv,html});const P=paydays(),gap=P.length===2?Math.abs(P[1]-P[0]):15;
+  if(P.length===2&&(gap<10||gap>20))add('bad',`Your paydays are set to the <b>${P.join(' and ')}</b>, only ${gap} days apart, so every quincena here is cut wrong. If you are paid around the 15th and the 29th, set Paydays to <b>15, 29</b> in Setup.`);
+  if(free<0)add('bad',`This quincena is short by <b>${fmt(-free)}</b> once cards, payments and savings are covered. Move part of the savings plan or use a fund before spending more.`);
+  else if(free<varBudget)add('warn',`Your budgets allow ${fmt(varBudget)} of everyday spending this quincena, but after commitments you have <b>${fmt(free)}</b>. Aim for about <b>${fmt(perDay)} a day</b>.`);
+  else add('ok',`After cards, payments and savings you have <b>${fmt(free)}</b> until ${nice(P0.end)}: about <b>${fmt(perDay)} a day</b>${free>varBudget*1.2?` and ${fmt(r2(free-varBudget))} more than your budgets need. Consider sending the extra to a fund`:''}.`);
+  const L1=rangeSum(P1),hist=prevPeriods(5).slice(1).map(rangeSum),avgSpend=hist.length?r2(hist.reduce((a,o)=>a+o.spend,0)/hist.length):0;
+  exp.filter(c=>+c.budget>0).map(c=>({c,u:L1.cat[c.id]||0,b:r2(+c.budget*f)})).filter(o=>o.u>o.b*1.1&&o.u-o.b>=5000).sort((p,q)=>(q.u-q.b)-(p.u-p.b)).slice(0,3)
+    .forEach(o=>add('warn',`<b>${esc(o.c.name)}</b> went ${fmt(r2(o.u-o.b))} over last quincena (${fmt(o.u)} of ${fmt(o.b)}). Keeping it to ${fmt(o.b)} this time means about ${fmt(r2(o.b/Math.max(1,dayDiff(P0.start,P0.end)+1)))} a day.`));
+  if(avgSpend>0&&L1.spend>avgSpend*1.15)add('warn',`Last quincena you spent <b>${fmt(L1.spend)}</b>, ${Math.round((L1.spend/avgSpend-1)*100)}% more than your usual ${fmt(avgSpend)}.`);
+  else if(avgSpend>0&&L1.spend<avgSpend*0.85)add('ok',`Last quincena you spent ${fmt(L1.spend)}, ${Math.round((1-L1.spend/avgSpend)*100)}% less than your usual ${fmt(avgSpend)}. Nice.`);
+  const oth=(L1.cat['']||0)+(L1.cat[(C.cats.find(c=>/^other/i.test(c.name))||{}).id]||0);if(L1.spend>0&&oth/L1.spend>0.25)add('',`${fmt(r2(oth))} (${Math.round(oth/L1.spend*100)}%) of last quincena went to Other or no category. Giving those a real category makes the budgets and this advice sharper.`);
+  const months3=[1,2,3].map(k=>monthOf(iso(new Date(pd(M0.start).getFullYear(),pd(M0.start).getMonth()-k,1))));
+  exp.filter(c=>+c.budget>=10000).filter(c=>months3.every(m=>T.filter(x=>x.t==='expense'&&!x.f&&x.c===c.id&&inR(x,m)).reduce((a,x)=>a+x.base,0)<+c.budget*0.4)).slice(0,2)
+    .forEach(c=>add('',`<b>${esc(c.name)}</b> has used under 40% of its ${fmt(+c.budget)} budget for three months. Lowering it would free money for funds.`));
+  const fb=fundBals(),inNext=next.start<=P0.end||M0.start.slice(5,7)==='12',dec=(inNext?next:M0).start.slice(5,7)==='12';
+  if(dec){const nv=goalFunds().find(x=>/navid|christ/i.test(x.name));if(nv){const v=fb[nv.id]||0,g=+nv.goal||0;add(v<g*0.5?'warn':'',`December is here: the <b>${esc(nv.name)}</b> fund has ${fmt(v)}${g?' of its '+fmt(g)+' goal':''}. Decide what gifts and outings it has to cover before the month starts.`)}
+    const sal=C.cats.find(c=>c.kind==='income'&&+c.budget>0);add('',`Aguinaldo is due by December 20${sal?`, roughly one month of salary (around ${fmt(+sal.budget)})`:''}. Decide now how it splits between funds and spending so it does not disappear.`)}
+  C.plans.map(p=>({p,i:planInfo(p,t)})).filter(o=>o.i.total&&o.i.left===1).forEach(o=>add('ok',`<b>${esc(o.p.name)}</b> has its last payment next (${o.i.total}/${o.i.total}). After that, ${fmt(o.i.amt,curOf(o.p.acc))} a month is free: point it at a fund.`));
+  goalFunds().map(x=>{const r=fundFlow(x).filter(z=>inR(z.x,M0)||inR(z.x,months3[0]));const i=r.filter(z=>z.d>0).reduce((a,z)=>a+z.d,0),o=-r.filter(z=>z.d<0).reduce((a,z)=>a+z.d,0);return{x,i,o}}).filter(z=>z.o>z.i+50000).sort((p,q)=>(q.o-q.i)-(p.o-p.i)).slice(0,2)
+    .forEach(z=>add('',`<b>${esc(z.x.name)}</b> paid out ${fmt(r2(z.o))} and got ${fmt(r2(z.i))} over the last two months, so it is shrinking. It has ${fmt(fb[z.x.id]||0)} left.`));
+  if(Math.abs(s.drift)>=1)add('warn',`Funds and savings are ${fmt(Math.abs(s.drift))} apart${fxRows().some(r=>Math.abs(r.diff)>=1)?' — mostly the exchange-rate change on your dollar savings, which you can record on the Funds tab':''}.`);
+  const ord={bad:0,warn:1,'':2,ok:3},adv=A.slice().sort((p,q)=>ord[p.lv]-ord[q.lv]).slice(0,ui.advAll?99:6).map(a=>`<div class="adv ${a.lv}"><span class="dot ${a.lv==='bad'?'warn':a.lv}"></span><p>${a.html}</p></div>`).join('');
+  /* summaries */
+  const card=(title,r,o,cmp,cmpLbl)=>{const bud=r2(exp.reduce((a,c)=>a+(+c.budget||0),0)*(dayDiff(r.start,r.end)>20?1:f)),top=Object.entries(o.cat).map(([k,v])=>({c:cat(k),v})).sort((p,q)=>q.v-p.v).slice(0,5),mx=Math.max(1,...top.map(z=>z.v));
+    const nsd=Math.max(0,o.days-o.spendDays.size),dv=cmp&&cmp.spend?Math.round((o.spend/cmp.spend-1)*100):null;
+    return`<div class="hsum"><div class="hs-h"><b>${title}</b><span class="muted small">${nice(r.start)} – ${nice(r.end)}${r.end>t?' · so far':''}</span></div>
+    <div class="hs-k"><div><small>Income</small><b class="fig pos">${fmt(o.inc)}</b></div><div><small>Spent</small><b class="fig">${fmt(o.spend)}</b>${dv!=null?`<em class="${dv>0?'neg':'pos'}">${dv>0?'+':''}${dv}% vs ${cmpLbl}</em>`:''}</div><div><small>From funds</small><b class="fig">${fmt(o.fromFunds)}</b></div><div><small>Into funds</small><b class="fig">${fmt(o.fin)}</b></div></div>
+    <div class="hs-bars">${top.map(z=>`<div><span>${esc(z.c?z.c.name:'No category')}</span><i style="width:${(z.v/mx*100).toFixed(1)}%"></i><b class="fig">${fmt(z.v)}</b></div>`).join('')||'<p class="muted small">No spending recorded.</p>'}</div>
+    <p class="small muted" style="margin:8px 0 0">${bud?`${Math.round(o.spend/bud*100)}% of the ${fmt(bud)} budget (bills included)`:''}${o.interest?` · interest ${fmt(o.interest)}`:''} · ${nsd} no-spend day${nsd===1?'':'s'}${o.big.length?` · biggest: ${o.big.map(x=>esc(x.n||(cat(x.c)||{}).name||'')+' '+fmt(x.base)).join(', ')}`:''}</p></div>`};
+  const mPrev=monthOf(addDays(M0.start,-1));
+  return`<div class="grid2 hp">${sec('This quincena',`<span class="aside">${nice(P0.start)} – ${nice(P0.end)}</span>`,plan)}${sec('Advice',`<span class="aside">for this quincena${dec?' and December':''}</span>`,`<div class="advs">${adv}</div>${A.length>6?`<button class="link" style="margin-top:10px" data-act="advAll">${ui.advAll?'Show less':'Show all '+A.length}</button>`:''}`)}</div>
+  <div class="grid2 hp">${card('Last quincena',P1,L1,hist[0],'the one before')}${card(ymName(M0.start.slice(0,7)).replace(/ \d{4}$/,''),M0,rangeSum(M0),rangeSum(mPrev),ymName(mPrev.start.slice(0,7)).replace(/ \d{4}$/,''))}</div>`}
+
+Object.assign(acts,{advAll(){ui.advAll=!ui.advAll;render()}});
