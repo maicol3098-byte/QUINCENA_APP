@@ -306,3 +306,5 @@ tr.grp.droptarget{outline:0;background:none!important} tr.grp.droptarget .grph{b
 .plan.done{opacity:.7}
 .planf{background:var(--soft);border-radius:16px;padding:14px;margin-top:10px}
 .planf input,.planf select{background:var(--paper)}
+
+.splitbox{gap:10px}.splitbox label.f{font-size:12px}.splitbox input,.splitbox select{background:var(--soft)}
