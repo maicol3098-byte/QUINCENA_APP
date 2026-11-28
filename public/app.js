@@ -145,7 +145,7 @@ function flags(s){const F=[],t=s.t;const add=(lv,tag,html,go)=>F.push({lv,tag,ht
       if(pay&&-v>0.5&&dayDiff(t,pay)<=5)add(dayDiff(t,pay)<=1?'bad':'warn','Due',`<b>${esc(a.name)}</b> payment is due ${when(pay)}: ${fmt(-v,a.cur)} owed`,'payday');
       if(cut&&dayDiff(t,cut)<=3)add('','Closing',`<b>${esc(a.name)}</b> statement closes ${when(cut)}`)}});
   const m=monthOf(t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c));
-  C.cats.filter(c=>c.kind==='bill'&&+c.due&&!paid.has(c.id)).forEach(c=>{const dim=pd(m.end).getDate(),due=iso(new Date(pd(t).getFullYear(),pd(t).getMonth(),Math.min(+c.due,dim))),n=dayDiff(t,due);
+  C.cats.filter(c=>c.kind==='bill'&&!planCat(c)&&+c.due&&!paid.has(c.id)).forEach(c=>{const dim=pd(m.end).getDate(),due=iso(new Date(pd(t).getFullYear(),pd(t).getMonth(),Math.min(+c.due,dim))),n=dayDiff(t,due);
     if(n<0)add('bad','Late',`<b>${esc(c.name)}</b> was due ${nice(due)} and is not recorded as paid`);else if(n<=4)add('warn','Due',`<b>${esc(c.name)}</b> is due ${when(due)} (${fmt(+c.budget||0)})`)});
   if(feat('funds')&&C.funds.length&&Math.abs(s.drift)>=1)add('warn','Drift',s.drift>0?`Funds add up to <b>${fmt(s.drift)}</b> more than your savings accounts${loanList().length?' plus what you are owed':''} hold`:`Savings accounts hold <b>${fmt(-s.drift)}</b> that is not assigned to any fund`,'funds');
   if(feat('monthly'))planFlags(t).forEach(f=>add(f.lv,f.tag,f.html,'plans'));
@@ -459,7 +459,7 @@ function paydayChecklist(s){const all=visAccs(),order=[...all.filter(a=>!isCard(
   ${step(1,'Match each account with the bank',`<span class="aside">${done} of ${order.length} checked</span>`,`<p class="muted small" style="margin:0 0 6px">Open an account, type what the bank shows and list what is missing until it matches, then post.</p>
   ${order.map(a=>accRow(a,s)).join('')}`)}
   ${feat('funds')?saveStep(s,step):''}
-  ${!feat('monthly')?'':step(feat('funds')?3:2,'Bills still open this month','',(()=>{const m=monthOf(s.t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c)),open=C.cats.filter(c=>c.kind==='bill'&&!paid.has(c.id));
+  ${!feat('monthly')?'':step(feat('funds')?3:2,'Bills still open this month','',(()=>{const m=monthOf(s.t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c)),open=C.cats.filter(c=>c.kind==='bill'&&!planCat(c)&&!paid.has(c.id));
     return open.length?open.map(c=>`<div class="row"><div><div class="t">${esc(c.name)}</div><div class="m">${c.due?'due day '+esc(c.due):'no due day set'}</div></div><span class="lead"></span><div class="v">${fmt(+c.budget||0)}</div><button class="btn sm" data-act="payBill" data-id="${c.id}">Add</button></div>`).join(''):'<p class="muted">Every bill is recorded for this month.</p>'})())}`}
 function drafts(s){const all=visAccs();if(!all.length)return emptyState('Payday','Add the accounts you use in Settings, then come back on payday to match them with the bank.','accounts');
   if(!ui.openAcc||(ui.openAcc!=='__check'&&!acc(ui.openAcc)))ui.openAcc='__check';
@@ -481,7 +481,7 @@ function draftTotals(id){const a=acc(id),bal=balances(),df=draftDiff(id,bal),exp
   return`<span>${isCard(a)?'Owed':'Balance'} after these lines <b>${fmt(isCard(a)?-exp:exp,a.cur)}</b></span>${df==null?'<span class="muted">Type the bank balance to compare</span>':Math.abs(df)<1?'<span class="tag ok">matches the bank</span>':`<span class="tag warn">${fmt(Math.abs(df),a.cur)} ${isCard(a)?(df<0?'more owed at the bank: a charge is missing':'less owed at the bank: a payment or refund is missing'):(df<0?'less in the bank: spending is missing':'more in the bank: an income or a transfer in is missing')}</span>`}${a.cur!==C.settings.base?`<span class="muted small">≈ ${fmt(Math.abs(exp)*fxOf(a.cur))}</span>`:''}${fundPayNote(id)}`}
 function reconCard(a,s){const id=a.id,d=D.cards[id]||{target:'',lines:[]},L=d.lines||[],owed=-s.bal[id],p=ui.pay[id]||{},from=p.from||(acc(C.settings.payDefault)?C.settings.payDefault:'')||a.payFrom||(C.accounts.find(x=>!isCard(x)&&!x.savings)||{}).id||'',df=draftDiff(id,s.bal),nPost=L.filter(l=>num(l.amt)>0).length;
   const others=C.accounts.filter(x=>x.id!==id&&(vis(x)||L.some(l=>l.k==='to:'+x.id||l.k==='from:'+x.id))),m=monthOf(ui.dd||s.t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c)),drafted=new Set();Object.values(D.cards).forEach(c=>(c.lines||[]).forEach(l=>l.c&&drafted.add(l.c)));
-  const bills=a.savings?[]:C.cats.filter(c=>c.kind==='bill'&&!paid.has(c.id)&&!drafted.has(c.id));
+  const bills=a.savings?[]:C.cats.filter(c=>c.kind==='bill'&&!planCat(c)&&!paid.has(c.id)&&!drafted.has(c.id));
   return`<label class="f">${isCard(a)?'Amount owed in the bank app':'Balance in the bank app'}<input id="dt-in-${id}" type="text" inputmode="decimal" data-dr="${id}.target" data-n="1" value="${esc(d.target==null?'':d.target)}" placeholder="${isCard(a)?'what the card says you owe':'what the account says you have'}"></label>
   ${bills.length?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;align-items:center"><span class="muted small">Open bills, tap to add:</span>${bills.map(c=>`<button class="btn sm" style="background:var(--paper)" data-act="billLine" data-id="${id}" data-c="${c.id}">${esc(c.name)} ${+c.budget?(a.cur===C.settings.base?fmt(+c.budget):'≈'+fmt(+c.budget/fxOf(a.cur),a.cur)):''}</button>`).join('')}</div>`:''}
   ${selOn('draft',id)?selBar('draft',id):''}
@@ -1397,6 +1397,8 @@ function homePlan(s,flagRows,F){const t=today(),P0=periodOf(t),P1=periodOf(addDa
 
 Object.assign(acts,{advAll(){ui.advAll=!ui.advAll;render()}});
 
+// a bill category that a Monthly payment already tracks (car payment, installments) is shown there, not twice
+function planCat(c){return feat('monthly')&&(C.plans||[]).some(p=>p.cat===c.id)}
 function cuotasCat(){let c=C.cats.find(c=>c.kind==='bill'&&/^cuota|installment/i.test(c.name));if(!c){c={id:'cuotas',name:'Cuotas (installments)',kind:'bill',budget:''};C.cats.push(c);saveCfg()}return c}
 
 function emptyState(title,text,go){return`<section class="sec empty"><h2>${esc(title)}</h2><p class="muted">${text}</p>${go?`<button class="btn pri" data-act="setGo" data-v="${go}">Open Settings</button>`:''}</section>`}
@@ -1418,7 +1420,7 @@ function lastPayGuess(){const sal=T.filter(x=>x.t==='income'&&x.d<=today()).sort
 
 /* bills for this month, with what is paid (moved here from Home) */
 function billsSec(s){const m=monthOf(s.t),paid={};T.forEach(x=>{if(x.t==='expense'&&inR(x,m)&&x.c)paid[x.c]=(paid[x.c]||0)+x.base});
-  const B=C.cats.filter(c=>c.kind==='bill'&&(+c.budget>0||paid[c.id])).sort((a,b)=>(+a.due||32)-(+b.due||32));if(!B.length)return sec('Bills','',`<p class="muted">Add bills and subscriptions in <button class="link" data-act="setGo" data-v="budgets">Settings → Categories</button> to track them here.</p>`);
+  const B=C.cats.filter(c=>c.kind==='bill'&&!planCat(c)&&(+c.budget>0||paid[c.id])).sort((a,b)=>(+a.due||32)-(+b.due||32));if(!B.length)return sec('Bills','',`<p class="muted">Add bills and subscriptions in <button class="link" data-act="setGo" data-v="budgets">Settings → Categories</button> to track them here.</p>`);
   const tot=B.reduce((a,c)=>a+(+c.budget||0),0),done=B.reduce((a,c)=>a+(paid[c.id]||0),0);
   return sec('Bills in '+ymName(m.start.slice(0,7)).replace(/ \d{4}$/,''),`<span class="aside">${fmt(Math.round(done))} paid of ${fmt(Math.round(tot))}</span>`,B.map(c=>{const p=paid[c.id];return`<div class="row bill${p?' done':''}"><span class="box">${p?'✓':''}</span><div><div class="t">${esc(c.name)}</div><div class="m">${c.due?'due day '+esc(c.due):'no due day'}${p?' · paid '+fmt(Math.round(p)):''}</div></div><span class="lead"></span><div class="v">${fmt(+c.budget||0)}</div>${p?'':`<button class="btn sm" data-act="payBill" data-id="${c.id}">Record</button>`}</div>`}).join(''))}
 
