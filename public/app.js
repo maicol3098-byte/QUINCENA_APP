@@ -1117,7 +1117,10 @@ function updAccW(){if(!me||!loaded)return;let w=$('accw');const rail=ui.view==='
   <div class="aw-cols"><span></span><span>Moneta</span><span>vs bank</span></div>
   <div class="aw-list">${show.slice(0,accwAll?40:8).map((r,i)=>row(r,i===0)).join('')}</div>`}
 Object.assign(acts,{accwT(){accwOpen=!accwOpen;try{localStorage.setItem('accw',accwOpen?'1':'0')}catch(e){}updAccW()},accwAll(){accwAll=!accwAll;updAccW()}});
-{const _p=paint;paint=function(){_p.apply(this,arguments);try{updAccW()}catch(e){}}}
+/* keep page content scrollable above the floating widget so it never hides buttons */
+function padForAccW(){const w=$('accw'),fl=w&&w.parentNode===document.body;document.body.style.paddingBottom=fl?(w.offsetHeight+28)+'px':''}
+{const _p=paint;paint=function(){_p.apply(this,arguments);try{updAccW();padForAccW()}catch(e){}}}
+{const _a=acts.accwT,_b=acts.accwAll;acts.accwT=function(){_a.apply(this,arguments);padForAccW()};acts.accwAll=function(){_b.apply(this,arguments);padForAccW()}}
 
 Object.assign(acts,{selGroup(d){const L=(D.cards[d.id]||{}).lines||[],idx=L.map((_,i)=>i).filter(i=>groupOf(d.id,L[i])===(d.g||'')).map(String);if(!idx.length)return;
   const cur=selKey('draft',d.id)?ui.sel.keys.map(String):[],all=idx.every(k=>cur.includes(k));setSel('draft',d.id,all?cur.filter(k=>!idx.includes(k)):[...cur,...idx]);if(!ui.sel.keys.length)clearSel();render()}});
