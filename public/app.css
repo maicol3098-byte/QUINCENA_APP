@@ -440,8 +440,10 @@ table.people td{vertical-align:middle}
 .pctl input{width:190px} .pctl select{width:auto}
 /* Add panel + live accounts share one sticky column that scrolls on its own if it gets tall */
 @media(min-width:901px){
-  .deskcol{position:sticky;top:64px;max-height:calc(100vh - 72px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;padding:0 10px 24px 0}
+  .deskcol{position:sticky;top:64px;max-height:calc(100vh - 72px);overflow-y:auto;overflow-x:hidden;scrollbar-width:none;padding:0 10px 24px 0}
+  .deskcol::-webkit-scrollbar{display:none}
   .deskcol .slip{position:relative;top:auto}
-  .accw.docked{width:368px;margin:14px 0 0 20px;border-radius:22px;box-shadow:var(--shadow);border:0}
+  .accw.docked{box-sizing:border-box;width:auto;max-width:368px;margin:14px 0 0 20px;border-radius:22px;box-shadow:var(--shadow);border:0;overflow:hidden}
+  .accw.docked .aw-list{overflow:visible;padding:0 8px 10px}
   .accw.docked.min{width:auto;box-shadow:none}
 }
