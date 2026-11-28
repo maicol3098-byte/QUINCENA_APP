@@ -14,7 +14,7 @@ const clone=o=>JSON.parse(JSON.stringify(o));
    Everything optional is a feature switch, so the same app can be a plain spending tracker
    or a full payday system. Presets set the switches in one go. */
 const FEATURES=[
-  ['payday','Payday check','On payday, match every account and card with the bank using drafts, pay cards and move savings.'],
+  ['payday','Check-in','Whenever you like (most people do it on payday): match every account and card with the bank using drafts, pay cards and move savings.'],
   ['funds','Savings funds','Split savings into goals (car, travel, gifts). Funds always add up to your savings accounts.'],
   ['loans','Loans','Money you lent to people and what they paid back. Needs savings funds.'],
   ['monthly','Monthly payments','Bills, subscriptions and installments with due days and progress.'],
@@ -279,8 +279,8 @@ async function doRestore(text){let j;try{j=JSON.parse(text)}catch(e){return toas
 
 /* ---------- rendering ---------- */
 /* tabs follow the features that are switched on */
-function views(){return[['home','Home'],feat('payday')&&['drafts','Payday'],['movements','Movements'],feat('funds')&&['funds',feat('loans')?'Savings':'Funds'],feat('monthly')&&['plans','Monthly'],['setup','Settings']].filter(Boolean)}
-const VIEW_ALIAS={payday:'drafts',loans:'funds',accounts:'setup'};
+function views(){return[['home','Home'],feat('payday')&&['drafts','Check-in'],['movements','Movements'],feat('funds')&&['funds',feat('loans')?'Savings':'Funds'],feat('monthly')&&['plans','Monthly'],['setup','Settings']].filter(Boolean)}
+const VIEW_ALIAS={payday:'drafts',checkin:'drafts','check-in':'drafts',loans:'funds',accounts:'setup'};
 function shell(){$('app').innerHTML=`<header class="top"><div class="brand"><b>${esc(APPNAME)}</b><small id="sub"></small></div>
   <nav class="tabs" id="tabs" aria-label="Sections">${tabsHtml()}</nav>
   <button class="add" id="addBtn" data-act="toggleDesk" aria-expanded="false"><span class="plus" aria-hidden="true">+</span><span id="addLb">Add</span></button>
@@ -353,7 +353,7 @@ function home(s){if(!C.accounts.length||C.settings.fresh)return gettingStarted()
   ${feat('pace')?sec('Spending against budget',`<span class="aside">${lab}</span>`,paceChart(s)):''}
   <div class="grid2">
   ${feat('monthly')||!bills.length?'':sec('Bills this month',`<span class="aside">${fmt(billPaid)} of ${fmt(billTot)}</span>`,`<div class="bills">${bills.map(c=>`<div class="${paid[c.id]?'done':''}" title="${fmt(+c.budget||0)}${c.due?' · due day '+c.due:''}"><span class="box">${paid[c.id]?'✓':''}</span>${esc(c.name)}</div>`).join('')||'<span class="muted">No bills yet.</span>'}</div>`)}
-  ${!visAccs().some(isCard)?'':sec('Cards',feat('payday')?'<button class="link sp" data-act="go" data-v="payday">Payday</button>':'',visAccs().filter(isCard).map(a=>{const o=-s.bal[a.id],cut=nextDay(a.cut,s.t),pay=nextDay(a.pay,s.t),dr=draftSum(a.id);
+  ${!visAccs().some(isCard)?'':sec('Cards',feat('payday')?'<button class="link sp" data-act="go" data-v="payday">Check-in</button>':'',visAccs().filter(isCard).map(a=>{const o=-s.bal[a.id],cut=nextDay(a.cut,s.t),pay=nextDay(a.pay,s.t),dr=draftSum(a.id);
     return`<div class="row"><div><div class="t">${esc(a.name)}</div><div class="m">${cut?'closes '+nice(cut):'no cut day'} · ${pay?'pay by '+nice(pay):'no pay day'}</div></div><span class="lead"></span><div class="v">${fmt(o,a.cur)}${dr?`<div class="m">+ ${fmt(dr,a.cur)} drafted</div>`:''}</div></div>`}).join('')||'<p class="muted">No cards yet.</p>')}
   </div>
   ${sec('Accounts','',visAccs().filter(a=>!isCard(a)).map(a=>`<div class="row"><div><span class="t">${esc(a.name)}</span> ${a.savings?'<span class="tag">savings</span>':''}<div class="m">${a.checked?'checked '+nice(a.checked):'not checked yet'}</div></div><span class="lead"></span><div class="v ${s.bal[a.id]<0?'neg':''}">${fmt(s.bal[a.id],a.cur)}</div></div>`).join(''))}`}
@@ -461,7 +461,7 @@ function paydayChecklist(s){const all=visAccs(),order=[...all.filter(a=>!isCard(
   ${feat('funds')?saveStep(s,step):''}
   ${!feat('monthly')?'':step(feat('funds')?3:2,'Bills still open this month','',(()=>{const m=monthOf(s.t),paid=new Set(T.filter(x=>x.t==='expense'&&inR(x,m)).map(x=>x.c)),open=C.cats.filter(c=>c.kind==='bill'&&!planCat(c)&&!paid.has(c.id));
     return open.length?open.map(c=>`<div class="row"><div><div class="t">${esc(c.name)}</div><div class="m">${c.due?'due day '+esc(c.due):'no due day set'}</div></div><span class="lead"></span><div class="v">${fmt(+c.budget||0)}</div><button class="btn sm" data-act="payBill" data-id="${c.id}">Add</button></div>`).join(''):'<p class="muted">Every bill is recorded for this month.</p>'})())}`}
-function drafts(s){const all=visAccs();if(!all.length)return emptyState('Payday','Add the accounts you use in Settings, then come back on payday to match them with the bank.','accounts');
+function drafts(s){const all=visAccs();if(!all.length)return emptyState('Check-in','Add the accounts you use in Settings, then come back on payday to match them with the bank.','accounts');
   if(!ui.openAcc||(ui.openAcc!=='__check'&&!acc(ui.openAcc)))ui.openAcc='__check';
   const chk=ui.openAcc==='__check',a=chk?all[0]:acc(ui.openAcc),groups=[['Everyday',all.filter(x=>!isCard(x)&&!x.savings)],['Cards',all.filter(isCard)],['Savings',all.filter(x=>!isCard(x)&&x.savings)]];
   let nl=0,off=0;all.forEach(x=>{nl+=((D.cards[x.id]||{}).lines||[]).length;const df=draftDiff(x.id,s.bal);if(df!=null&&Math.abs(df)>=1)off++});
@@ -669,7 +669,7 @@ function interestSec(){if(!feat('interest'))return'';const ic=intCat(),L=ic?T.fi
   return sec('Interest earned',`<span class="aside">money your accounts paid you for keeping it there</span>`,`<div class="strip" style="margin-bottom:14px"><div class="cell" style="box-shadow:none;background:var(--soft)"><div class="l">This month</div><div class="v">${N('i-m',m)}</div></div><div class="cell" style="box-shadow:none;background:var(--soft)"><div class="l">This year</div><div class="v">${N('i-y',yr)}</div></div><div class="cell" style="box-shadow:none;background:var(--soft)"><div class="l">All time</div><div class="v">${N('i-a',all)}</div></div></div>
   <div class="cols12" role="img" aria-label="Interest by month for the last twelve months">${keys.map(k=>`<div class="colb" title="${fmt(mon[k]||0)}"><div class="colt"><i style="height:${((mon[k]||0)/max*100).toFixed(1)}%"></i></div><span>${pd(k+'-01').toLocaleDateString('en-US',{month:'short'})}</span></div>`).join('')}</div>
   ${ids.map(id=>{const a=acc(id);return a?`<div class="row"><div class="t">${esc(a.name)}</div><span class="lead"></span><div class="v">${fmt(by[id]||0,a.cur)}</div></div>`:''}).join('')}
-  ${pri.length?`<p class="muted small">Includes ${pri.map(p=>fmt(p.v)+' you set aside in the '+esc(p.f.name)+' fund before Moneta').join(' and ')}, counted in ${sy} but not in any one month.</p>`:''}${L.length||pri.length?'':'<p class="muted small">Nothing recorded yet. On Payday, when one of these accounts holds more than your lines add up to, add the difference as interest.</p>'}`)}
+  ${pri.length?`<p class="muted small">Includes ${pri.map(p=>fmt(p.v)+' you set aside in the '+esc(p.f.name)+' fund before Moneta').join(' and ')}, counted in ${sy} but not in any one month.</p>`:''}${L.length||pri.length?'':'<p class="muted small">Nothing recorded yet. In Check-in, when one of these accounts holds more than your lines add up to, add the difference as interest.</p>'}`)}
 
 /* ---------- groups inside a draft: split lines by who pays them ---------- */
 function dGroups(id){const dr=D.cards[id];return dr&&Array.isArray(dr.groups)?dr.groups:[]}
