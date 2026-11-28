@@ -447,3 +447,14 @@ table.people td{vertical-align:middle}
   .accw.docked .aw-list{overflow:visible;padding:0 8px 10px}
   .accw.docked.min{width:auto;box-shadow:none}
 }
+/* accounts as cards that wrap instead of a wide table */
+.alist{display:grid;gap:10px}
+.acard{border:1px solid var(--rule);border-radius:16px;padding:12px 14px;display:grid;gap:10px}
+.acard.hid{opacity:.55}
+.arow{display:grid;grid-template-columns:minmax(160px,2fr) repeat(auto-fit,minmax(110px,1fr));gap:10px;align-items:start}
+.arow .f,.aopts .f{margin:0;min-width:0}
+.acard input[type=text],.acard select{width:100%;min-width:0}
+.aopts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
+.aopts .f.sm{width:110px}
+.aopts .ck{display:flex;align-items:center;gap:7px;font-size:13.5px;cursor:pointer}
+.aopts .lead{flex:1}
