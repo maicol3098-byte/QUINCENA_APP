@@ -212,7 +212,7 @@ function paintAuth(){const a=ui.auth,ae=document.activeElement,fid=ae&&ae.id,ss=
   else{title='Welcome back';sub='Sign in to pick up where you left off.';body=`${idIn}${pw('auth-pass','auth.pass','Password','current-password')}`;btn='Sign in';
     foot=`${link('forgot','Forgot your password?')}${a.signup?' · New here? '+link('up','Create an account'):''}`}
   $('app').innerHTML=`<div class="authwrap"><form class="authcard" id="authForm" novalidate>
-  <div class="brand"><b>${esc(APPNAME)}</b></div><h1>${title}</h1><p class="muted">${sub}</p>${body}${rem}
+  <div class="brand"><img class="logo" src="icons/icon-64.png" alt=""><b>${esc(APPNAME)}</b></div><h1>${title}</h1><p class="muted">${sub}</p>${body}${rem}
   ${a.err?`<div class="autherr" role="alert">${esc(a.err)}</div>`:''}
   <button class="btn pri" type="submit" ${a.busy?'disabled':''}>${a.busy?'One moment…':btn}</button>
   ${foot?`<p class="muted small" style="text-align:center;margin:0">${foot}</p>`:''}
@@ -281,7 +281,7 @@ async function doRestore(text){let j;try{j=JSON.parse(text)}catch(e){return toas
 /* tabs follow the features that are switched on */
 function views(){return[['home','Home'],feat('payday')&&['drafts','Check-in'],['movements','Movements'],feat('funds')&&['funds',feat('loans')?'Savings':'Funds'],feat('monthly')&&['plans','Monthly'],['setup','Settings']].filter(Boolean)}
 const VIEW_ALIAS={payday:'drafts',checkin:'drafts','check-in':'drafts',loans:'funds',accounts:'setup'};
-function shell(){$('app').innerHTML=`<header class="top"><div class="brand"><b>${esc(APPNAME)}</b><small id="sub"></small></div>
+function shell(){$('app').innerHTML=`<header class="top"><div class="brand"><img class="logo" src="icons/icon-64.png" alt=""><b>${esc(APPNAME)}</b><small id="sub"></small></div>
   <nav class="tabs" id="tabs" aria-label="Sections">${tabsHtml()}</nav>
   <button class="add" id="addBtn" data-act="toggleDesk" aria-expanded="false"><span class="plus" aria-hidden="true">+</span><span id="addLb">Add</span></button>
   <button class="who" data-act="goAccount" title="${esc(me?(me.name||me.email)+' · '+(ROLE_NAME[me.role]||''):'')}" aria-label="Your account">${esc(((me&&(me.name||me.email))||'?').trim()[0].toUpperCase())}</button></header>

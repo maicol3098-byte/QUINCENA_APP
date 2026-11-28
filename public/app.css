@@ -481,3 +481,5 @@ table.people td{vertical-align:middle}
 .paxis{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--muted);margin-top:6px}
 .paxis .muted{text-align:center;flex:1}
 @media(max-width:640px){.paxis .muted{display:none}}
+.brand .logo{width:30px;height:30px;border-radius:8px;flex:none;align-self:center;margin-right:2px}
+.authcard .brand{display:flex;align-items:center;gap:10px}
