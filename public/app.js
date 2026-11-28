@@ -749,7 +749,7 @@ const acts={
   span(d){const r=d.v==='all'?{start:'',end:''}:d.v==='month'?monthOf(today()):periodOf(today());ui.filter.from=r.start;ui.filter.to=r.end;render()},
   set(d){setPath(ui,d.path,d.val);render()},
   toggleDesk(){setDesk(!deskOpen(),true)},
-  async addTx(){const x=buildTx(ui.qa);if(typeof x==='string')return toast(x);x.id=uid();const id=await putTx(x);if(!id)return;ui.lastDate=x.d;{const y=clone(x);record('Add movement',()=>delTx(id),()=>putTx(clone(y)))}ui.recent.unshift(id);ui.fresh={id,t:Date.now()};ui.qa.amt='';ui.qa.amtf='';ui.qa.n='';ui.qa.toAmt='';render();const el=$('qa-amt');if(el)el.focus()},
+  async addTx(){const x=buildTx(ui.qa);if(typeof x==='string')return toast(x);x.id=uid();const dB=clone(D);const id=await putTx(x);if(!id)return;ui.lastDate=x.d;const sh=shiftTargets(x);{const y=clone(x),dA=clone(D);record('Add movement',async()=>{await delTx(id);D=clone(dB);saveDr()},async()=>{await putTx(clone(y));D=clone(dA);saveDr()})}if(sh.length)toast('Added. Bank balance moved on '+sh.join(' and '),true);ui.recent.unshift(id);ui.fresh={id,t:Date.now()};ui.qa.amt='';ui.qa.amtf='';ui.qa.n='';ui.qa.toAmt='';render();const el=$('qa-amt');if(el)el.focus()},
   edit(d){const x=T.find(y=>y.id===d.id);if(!x)return;ui.confirm='';ui.edit={id:x.id,t:x.t,amt:String(x.amt),amtf:x.amtf||'',amtRaw:x.amt,a:x.a||'',to:x.to||'',toAmt:x.toAmt!=null?String(x.toAmt):'',c:x.c||'',f:x.f||'',ff:x.ff||'',d:x.d,n:x.n||''};render()},
   closeEdit(d,el,e){if(!d.force&&e&&e.target.closest('[data-stop]'))return;ui.edit=null;render()},
   async saveEdit(){const x=buildTx(ui.edit);if(typeof x==='string')return toast(x);x.id=ui.edit.id;const o=T.find(y=>y.id===x.id);if(o&&o.src)x.src=o.src;if(o&&o.fd!=null&&x.f)x.fd=(o.fd<0?-1:1)*Math.abs(x.t==='transfer'&&x.toAmt!=null?x.toAmt*fxOf(curOf(x.to)):x.base);ui.edit=null;const o0=o?clone(o):null;await putTx(x);if(o0){const y=clone(x);record('Edit movement',()=>putTx(clone(o0)),()=>putTx(clone(y)))}render()},
@@ -1125,3 +1125,10 @@ function padForAccW(){const w=$('accw'),fl=w&&w.parentNode===document.body;docum
 Object.assign(acts,{selGroup(d){const L=(D.cards[d.id]||{}).lines||[],idx=L.map((_,i)=>i).filter(i=>groupOf(d.id,L[i])===(d.g||'')).map(String);if(!idx.length)return;
   const cur=selKey('draft',d.id)?ui.sel.keys.map(String):[],all=idx.every(k=>cur.includes(k));setSel('draft',d.id,all?cur.filter(k=>!idx.includes(k)):[...cur,...idx]);if(!ui.sel.keys.length)clearSel();render()}});
 {const _u=paint;paint=function(){_u.apply(this,arguments);document.querySelectorAll('input.gsel[data-mixed]').forEach(x=>x.indeterminate=true)}}
+
+/* a movement recorded as it happens (Add panel) also moves the bank balance typed in Drafts,
+   so an account that matched keeps matching. Posting draft lines does not do this: those lines
+   are already in the bank figure. */
+function shiftTargets(x){const out=[],t=(id,v)=>{const c=D.cards[id],a=acc(id);if(!a||!c||c.target===''||c.target==null||!isFinite(num(c.target))||!v)return;c.target=r2(num(c.target)+(isCard(a)?-v:v));delete c.targetf;out.push(a.name)};
+  if(x.t==='expense')t(x.a,-x.amt);else if(x.t==='income')t(x.a,x.amt);else if(x.t==='transfer'){t(x.a,-x.amt);t(x.to,x.toAmt!=null?x.toAmt:x.amt)}
+  if(out.length)saveDr();return out}
