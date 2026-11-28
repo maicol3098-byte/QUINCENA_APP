@@ -421,7 +421,7 @@ function saveStep(s,step){const v=savePlan(s);
   <div class="totals"><span>Total <b>${fmt(v.tot)}</b></span><span>${esc(v.from.name)} after <b class="${v.after<0?'neg':''}">${fmt(v.after,v.from.cur)}</b></span><button class="btn pri" data-act="moveSavings" ${v.tot>0&&v.after>=-0.5&&!ui.busy?'':'disabled'}>Record ${fmt(v.tot)} in transfers</button>${v.tot<=0?'<span class="tag ok">this payday is done</span>':v.after<-0.5?`<span class="tag warn">${esc(v.from.name)} does not have enough</span>`:''}</div>`)}
 function movements(s){const f=ui.filter;const L=shownTx();
   let out=0,inc=0;L.forEach(x=>{if(x.t==='expense')out+=x.base;if(x.t==='income')inc+=x.base});
-  return sec('Movements',`<span class="aside">${L.length} shown · out ${fmt(out)} · in ${fmt(inc)}</span>`,`<div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:8px"><input id="fq" type="text" placeholder="search notes" data-b="filter.q" value="${esc(f.q)}" aria-label="Search notes"><select id="fa" data-b="filter.a" aria-label="Account">${opt('','All accounts',f.a)}${accOpts(f.a)}</select><select id="fc" data-b="filter.c" aria-label="Category">${catOpts(f.c,['expense','bill','income']).replace('Choose…','All categories')}</select>
+  return sec('Movements',`<span class="aside">${L.length} shown · out ${fmt(out)} · in ${fmt(inc)}</span>`,`<div class="g2" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:8px"><input id="fq" type="text" placeholder="search notes or amounts: 120000, >50000, 1000-5000" data-b="filter.q" value="${esc(f.q)}" aria-label="Search notes"><select id="fa" data-b="filter.a" aria-label="Account">${opt('','All accounts',f.a)}${accOpts(f.a)}</select><select id="fc" data-b="filter.c" aria-label="Category">${catOpts(f.c,['expense','bill','income']).replace('Choose…','All categories')}</select>
   <label class="f">From<input id="ffrom" type="date" data-b="filter.from" value="${esc(f.from)}"></label><label class="f">To<input id="fto" type="date" data-b="filter.to" value="${esc(f.to)}"></label></div>
   <div class="chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" data-act="span" data-v="period">This payday</button><button class="btn sm" data-act="span" data-v="month">This month</button><button class="btn sm" data-act="span" data-v="all">All time</button><label class="check" style="margin:0 0 0 auto;align-items:center"><input type="checkbox" data-act="selAll" data-kind="tx" ${selKey('tx','')&&ui.sel.keys.length&&ui.sel.keys.length===Math.min(300,L.length)?'checked':''}><span>Select all shown</span></label></div>
   ${selOn('tx','')?selBar('tx',''):'<p class="muted small" style="margin:0 0 6px">Tick movements to duplicate, re-categorize, copy or send them to a draft. Drag ⠿ onto the Add panel to reuse one. Shift-click selects a range.</p>'}
@@ -614,7 +614,7 @@ const isSel=(kind,acc,key)=>selKey(kind,acc)&&ui.sel.keys.includes(String(key));
 const selOn=(kind,acc)=>selKey(kind,acc)&&ui.sel.keys.length>0;
 function setSel(kind,acc,keys){ui.sel={kind,acc:acc||'',keys:[...new Set(keys.map(String))]}}
 function clearSel(){ui.sel={kind:'',acc:'',keys:[]};ui.selAnchor=null}
-function shownTx(){const f=ui.filter,q=f.q.toLowerCase();return T.filter(x=>(!f.from||x.d>=f.from)&&(!f.to||x.d<=f.to)&&(!f.a||x.a===f.a||x.to===f.a)&&(!f.c||x.c===f.c)&&(!q||((x.n||'')+' '+((cat(x.c)||{}).name||'')).toLowerCase().includes(q)))}
+function shownTx(){const f=ui.filter,q=f.q.toLowerCase();return T.filter(x=>(!f.from||x.d>=f.from)&&(!f.to||x.d<=f.to)&&(!f.a||x.a===f.a||x.to===f.a)&&(!f.c||x.c===f.c)&&(!q||txMatch(x,q)))}
 function selOrder(kind,acc){return kind==='draft'?(((D.cards[acc]||{}).lines)||[]).map((_,i)=>String(i)):shownTx().slice(0,300).map(x=>x.id)}
 function selIdx(){return ui.sel.keys.map(Number).sort((a,b)=>a-b)}
 function selLines(){const d=D.cards[ui.sel.acc];return d?selIdx().map(i=>d.lines[i]).filter(Boolean):[]}
@@ -1132,3 +1132,15 @@ Object.assign(acts,{selGroup(d){const L=(D.cards[d.id]||{}).lines||[],idx=L.map(
 function shiftTargets(x){const out=[],t=(id,v)=>{const c=D.cards[id],a=acc(id);if(!a||!c||c.target===''||c.target==null||!isFinite(num(c.target))||!v)return;c.target=r2(num(c.target)+(isCard(a)?-v:v));delete c.targetf;out.push(a.name)};
   if(x.t==='expense')t(x.a,-x.amt);else if(x.t==='income')t(x.a,x.amt);else if(x.t==='transfer'){t(x.a,-x.amt);t(x.to,x.toAmt!=null?x.toAmt:x.amt)}
   if(out.length)saveDr();return out}
+
+/* search: words match notes, category, account and fund names; numbers match amounts.
+   "120000" or "120,000" finds that amount (also partial digits like "1200"),
+   ">50000" / "<5000" compare, "1000-5000" is a range. Several terms must all match. */
+function txMatch(x,q){const amts=[x.amt,x.toAmt,x.base].filter(v=>v!=null&&isFinite(v)).map(v=>Math.abs(+v));
+  const text=[x.n,(cat(x.c)||{}).name,(acc(x.a)||{}).name,(acc(x.to)||{}).name,(fund(x.f)||{}).name,(fund(x.ff)||{}).name].filter(Boolean).join(' ').toLowerCase();
+  const nv=t=>parseFloat(t.replace(/[₡$,\s]/g,''));
+  return q.trim().split(/\s+/).every(t=>{let m;
+    if((m=/^([<>]=?)\s*([₡$]?[\d.,]+)$/.exec(t))){const v=nv(m[2]);return amts.some(a=>m[1]==='>'?a>v:m[1]==='>='?a>=v:m[1]==='<'?a<v:a<=v)}
+    if((m=/^([₡$]?[\d.,]+)\s*(?:-|–|\.\.)\s*([₡$]?[\d.,]+)$/.exec(t))){const lo=nv(m[1]),hi=nv(m[2]);return amts.some(a=>a>=Math.min(lo,hi)&&a<=Math.max(lo,hi))}
+    if(/^[₡$]?[\d][\d.,]*$/.test(t)){const v=nv(t),dig=t.replace(/[^\d.]/g,'');return amts.some(a=>Math.abs(a-v)<0.005||String(r2(a)).includes(dig))||text.includes(t)}
+    return text.includes(t)})}
