@@ -1391,7 +1391,7 @@ function homePlan(s,flagRows,F){const t=today(),P0=periodOf(t),P1=periodOf(addDa
   const billsLeft=r2(dueBills.reduce((a,o)=>a+(+o.c.budget||0),0)),billsDone=bills.filter(c=>paidSince(c)).map(c=>c.name);
   const free=r2(s.avail-owed-plansCash-saveTot-billsLeft),perDay=r2(free/daysLeft);
   const row=(l,v,note,cls)=>`<div class="pl-row ${cls||''}"><span>${l}${note?`<small>${note}</small>`:''}</span><b class="fig">${v}</b></div>`;
-  const plan=`<div class="hp-plan">${row('In your everyday accounts',fmt(s.avail),'Moody\'s and cash today')}
+  const plan=`<div class="hp-plan">${row('In your everyday accounts',fmt(s.avail),C.accounts.filter(a=>!isCard(a)&&!a.savings&&!a.hidden).map(a=>a.name).slice(0,3).join(', ')+' today')}
     ${owed>=1?row('Cards still owed','−'+fmt(owed),visAccs().filter(isCard).filter(a=>-s.bal[a.id]+draftSum(a.id)>0.5).map(a=>esc(a.name)+' '+fmt(-s.bal[a.id]+draftSum(a.id),a.cur)).join(' · ')):''}
     ${plansDue.map(o=>row(esc(o.name),o.fromFund?'from fund':'−'+fmt(o.amt),'due '+nice(o.due),o.fromFund?'muted':'')).join('')}
     ${billsLeft>=1?row('Bills still to pay','−'+fmt(billsLeft),dueBills.map(o=>esc(o.c.name)+' ~'+o.d).join(', ')+' (the day you usually pay)'):''}${billsDone.length?row('Bills already paid this '+esc(PW()),'✓',billsDone.map(esc).join(', '),'muted'):''}
