@@ -581,3 +581,20 @@ button.cat{background:none;border:0;padding:0;cursor:pointer;font:inherit;color:
 .bcat.moving{transition-duration:1.3s}
 :root[data-cats="still"] .cat *,:root[data-cats="still"] .cat{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion: reduce){.cat *,.cat{animation:none!important}}
+/* savings cats by mood */
+.k-spd path{fill:none;stroke:var(--cat-d);stroke-width:2.4;stroke-linecap:round;opacity:.7}
+.k-spd{animation:k-spd .5s linear infinite}
+@keyframes k-spd{from{transform:translateX(4px);opacity:.2}50%{opacity:.8}to{transform:translateX(-4px);opacity:.2}}
+.k-roll{transform-origin:50% 50%;animation:k-roll 2.2s ease-in infinite}
+@keyframes k-roll{0%{transform:translateX(6px) rotate(0);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translateX(-16px) rotate(-300deg);opacity:0}}
+.bar .bcat.st-run .k-legA,.bar .bcat.st-run .k-legB{animation:k-legA .22s ease-in-out infinite alternate!important}
+.bar .bcat.st-run .k-legB{animation-direction:alternate-reverse!important}
+.bar .bcat.st-run .k-walk{animation:k-step .15s ease-in-out infinite alternate!important}
+.bar .bcat.st-drop .k-legA,.bar .bcat.st-drop .k-legB{animation:k-legA .6s ease-in-out infinite alternate!important}
+.bar .bcat.st-drop .k-legB{animation-direction:alternate-reverse!important}
+.bar .bcat.st-drop{margin-left:-14px}
+.bar .bcat.st-nap{width:44px;height:34px;margin-left:-36px;bottom:1px}
+.bar .bcat.st-done{width:46px;height:40px;margin-left:-40px;bottom:2px}
+.bar .bcat.st-start{width:40px;height:30px;margin-left:-6px}
+.brow .mood{color:var(--ink);font-weight:500}
+:root[data-cats="still"] .bar .bcat *{animation:none!important}
