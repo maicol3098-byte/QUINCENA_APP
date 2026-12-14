@@ -642,3 +642,10 @@ body.desk-open .nw{right:auto;left:18px}
 /* balance correction lines in drafts */
 .adjnote{display:inline-block;font-size:12px;font-weight:600;color:var(--muted);background:var(--soft);padding:3px 10px;border-radius:99px;white-space:nowrap}
 tr.adj td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+/* draft lines: the fund picker never shrinks out of sight; a field that blocks posting is outlined */
+tr[data-row] select[id$="-f"]{min-width:116px;width:116px}
+tr[data-row] select[id$="-c"]{min-width:128px;width:128px}
+tr[data-row] input[id$="-a"]{min-width:92px}
+tr[data-row] select[id$="-k"]{min-width:116px}
+tr[data-row] input[id$="-d"]{min-width:126px}
+.need{outline:2px solid var(--red)!important;outline-offset:1px}
