@@ -638,3 +638,7 @@ body.desk-open .nw{right:auto;left:18px}
 @media(max-width:900px){.nw.open{left:12px;right:12px;bottom:12px;width:auto;height:72vh}body.notes-open .accw{display:none}}
 .nw .nw-ta:focus,.nw .nw-ta:focus-visible{border:0;box-shadow:none;outline:0;background:transparent}
 .nw .nw-ta{border-radius:0;padding:12px 8px 40px 16px;min-width:0}
+
+/* balance correction lines in drafts */
+.adjnote{display:inline-block;font-size:12px;font-weight:600;color:var(--muted);background:var(--soft);padding:3px 10px;border-radius:99px;white-space:nowrap}
+tr.adj td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
