@@ -557,7 +557,7 @@ function reconCard(a,s){const id=a.id,d=D.cards[id]||{target:'',lines:[]},L=d.li
   <td><select id="dl-${id}-${i}-k" data-dr="${id}.lines.${i}.k">${opt('out',isCard(a)?'Charge':'Spend',k)}${opt('in',isCard(a)?'Refund':'Income',k)}<optgroup label="Transfer to">${others.map(x=>opt('to:'+x.id,'→ '+x.name,k)).join('')}</optgroup><optgroup label="${isCard(a)?'Payment from':'Transfer from'}">${others.filter(x=>!isCard(x)).map(x=>opt('from:'+x.id,'← '+x.name,k)).join('')}</optgroup></select></td>
   <td>${tr?'':`<select id="dl-${id}-${i}-c" data-dr="${id}.lines.${i}.c">${catOpts(l.c,k==='in'?['income']:['expense','bill'])}</select>`}</td>${feat('funds')?`<td>${role?`<select id="dl-${id}-${i}-f" data-dr="${id}.lines.${i}.f">${fundOpts(l.f,role==='tag'?'No':'Choose…')}</select>`:''}</td>`:''}
   <td style="white-space:nowrap"><button class="btn sm" data-act="splitLine" data-id="${id}" data-i="${i}" aria-label="Split line" title="Split: pay part from a fund or another way">½</button> <button class="btn sm" data-act="dupLine" data-id="${id}" data-i="${i}" aria-label="Duplicate line" title="Duplicate">⧉</button> <button class="btn sm" data-act="rmLine" data-id="${id}" data-i="${i}" aria-label="Remove line" title="Remove">×</button></td></tr>`})}</table></div>
-  <p class="muted small" style="margin:6px 0 0">Drag ⠿ to reorder; hold Ctrl (Option on Mac) as you drop to copy; drop on another account to move lines there. Shift-click selects a range. Ctrl+C, Ctrl+V, Ctrl+D and Delete work on selected lines; Ctrl+Z undoes and Ctrl+Y redoes. Amounts take math: 1500+2300, 3*4500, 90000/2. Use + Group to split lines by who pays them; drag lines onto a group.</p>`:`<p class="muted small" style="margin:10px 0 0">Copied rows paste here with Ctrl+V.</p>`}
+  <p class="muted small" style="margin:6px 0 0">Drag ⠿ to reorder; hold Ctrl (Option on Mac) as you drop to copy; drop on another account to move lines there. Shift-click selects a range. Ctrl+C, Ctrl+V, Ctrl+D and Delete work on selected lines; Ctrl+Z undoes and Ctrl+Y redoes. Amounts take math: 1500+2300, 3*4500, 90000/2. Use + Group to split lines by who pays them; drag lines onto a group. Enter adds a line right below, in the same group.</p>`:`<p class="muted small" style="margin:10px 0 0">Copied rows paste here with Ctrl+V.</p>`}
   <div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap"><button class="link" data-act="addLine" data-id="${id}">+ Line</button><button class="link" data-act="addGroup" data-id="${id}" title="Split lines by who pays them">+ Group</button><button class="link" data-act="togglePaste" data-id="${id}">${ui.pasteOpen===id?'Hide paste box':'Paste from the bank'}</button></div>
   ${ui.pasteOpen===id?`<div style="margin-top:10px"><textarea id="paste-${id}" data-b="paste.${id}" rows="4" placeholder="Paste rows copied from your bank: one movement per line, with its amount and, if it has one, its date">${esc(ui.paste[id]||'')}</textarea><button class="btn sm" data-act="paste" data-id="${id}" style="margin-top:6px;background:var(--paper)">Turn into lines</button></div>`:''}
   <div class="totals" id="dt-${id}">${draftTotals(id)}</div>
@@ -742,13 +742,22 @@ function interestSec(){if(!feat('interest'))return'';const ic=intCat(),L=ic?T.fi
 /* ---------- groups inside a draft: split lines by who pays them ---------- */
 function dGroups(id){const dr=D.cards[id];return dr&&Array.isArray(dr.groups)?dr.groups:[]}
 function groupOf(id,l){return dGroups(id).some(g=>g.id===l.g)?l.g:''}
+function lineSpot(id,g,after){const dr=ensureDraft(id);if(g==null)g=ui.lineAt&&ui.lineAt.acc===id?ui.lineAt.g:'';if(g&&!dGroups(id).some(x=>x.id===g))g='';
+  let at=after!=null&&dr.lines[+after]?+after+1:-1;if(at<0){at=dr.lines.length;if(g){const last=dr.lines.reduce((p,l,i)=>groupOf(id,l)===g?i:p,-1);if(last>=0)at=last+1}}
+  return{g,at}}
+function shiftSel(id,at){const up=k=>+k>=at?String(+k+1):String(k);if(ui.sel.kind==='draft'&&ui.sel.acc===id)ui.sel.keys=ui.sel.keys.map(up);if(ui.selAnchor&&ui.selAnchor.kind==='draft'&&ui.selAnchor.acc===id)ui.selAnchor.key=up(ui.selAnchor.key)}
+function lineBtn(){document.querySelectorAll('button[data-act="addLine"]:not([data-g])').forEach(b=>{const id=b.dataset.id,la=ui.lineAt&&ui.lineAt.acc===id?ui.lineAt:null,g=la&&la.g?dGroups(id).find(x=>x.id===la.g):null,t=g?'+ Line in '+(g.name||'the group'):'+ Line';if(b.textContent!==t)b.textContent=t})}
+document.addEventListener('focusin',e=>{const el=e.target;if(!el||!el.closest)return;const tr=el.closest('tr[data-acc]');
+  if(tr&&tr.dataset.row!=null)ui.lineAt={acc:tr.dataset.acc,g:tr.dataset.g||'',i:+tr.dataset.row};
+  else if(tr&&tr.dataset.grp!=null)ui.lineAt={acc:tr.dataset.acc,g:tr.dataset.grp,i:null};
+  else if(/INPUT|SELECT|TEXTAREA/.test(el.tagName)&&!el.closest('#notesw'))ui.lineAt=null;else return;lineBtn()},true);
 function groupTotal(id,gid){return((D.cards[id]||{}).lines||[]).filter(l=>groupOf(id,l)===gid).reduce((t,l)=>t+lineEff(l),0)}
 function groupRows(id,L,row){const G=dGroups(id);if(!G.length)return L.map(row).join('');
   const part=(g,gi)=>{const gid=g?g.id:'',idx=L.map((_,i)=>i).filter(i=>groupOf(id,L[i])===gid);if(!g&&!idx.length)return'';return groupHead(id,g,gi,idx)+idx.map(i=>row(L[i],i)).join('')};
   return part(null,-1)+G.map(part).join('')}
 function groupHead(id,g,gi,idx){const a=acc(id),L=(D.cards[id]||{}).lines||[],tot=idx.reduce((t,i)=>t+lineEff(L[i]),0),show=fmt(Math.abs(tot),a.cur);
   const allOn=idx.length&&idx.every(i=>isSel('draft',id,i)),someOn=idx.some(i=>isSel('draft',id,i)),gcb=`<input type="checkbox" class="rsel gsel" data-act="selGroup" data-id="${id}" data-g="${g?g.id:''}" ${allOn?'checked':''} ${!allOn&&someOn?'data-mixed="1"':''} aria-label="Select the lines in this group" title="Select only this group">`;
-  if(!g)return`<tr class="grp ungrp" data-grp="" data-acc="${id}"><td colspan="8"><div class="grph">${gcb}<span class="gname muted">Not in a group</span><span class="gtot">${show}</span></div></td></tr>`;
+  if(!g)return`<tr class="grp ungrp" data-grp="" data-acc="${id}"><td colspan="8"><div class="grph">${gcb}<span class="gname muted">Not in a group</span><span class="gtot">${show}</span><button class="btn sm gadd" data-act="addLine" data-id="${id}" data-g="" title="Add a line that is not in a group">+ Line</button></div></td></tr>`;
   const src=acc(g.from),p=`${id}.groups.${gi}`,byFund=!!(g.f&&src&&src.savings),fb=fundBals(),sav=C.accounts.filter(x=>!isCard(x)&&x.savings);
   const pay=isCard(a)?`<label class="gf">Pay from<select id="dg-${id}-${gi}-pay" data-gpay="${id}|${gi}"><option value="">Not paying yet</option>
       <optgroup label="Accounts">${visAccs().filter(x=>!isCard(x)&&!x.savings).map(x=>opt(x.id,x.name,byFund?'':g.from)).join('')}</optgroup>
@@ -757,7 +766,7 @@ function groupHead(id,g,gi,idx){const a=acc(id),L=(D.cards[id]||{}).lines||[],to
     :`<label class="gf">Covered by fund<select id="dg-${id}-${gi}-f" data-dr="${p}.f">${fundOpts(g.f,'No fund')}</select></label>`;
   const note=isCard(a)&&src&&tot<0?`<span class="gnote">Posting also records a ${show} payment from ${byFund?'the '+esc((fund(g.f)||{}).name||'')+' fund, out of '+esc(src.name):esc(src.name)}${byFund&&(fb[g.f]||0)<-tot*fxOf(a.cur)?' · the fund has less than that':''}</span>`:'';
   return`<tr class="grp" data-grp="${g.id}" data-acc="${id}"><td colspan="8"><div class="grph">${gcb}<input id="dg-${id}-${gi}-n" class="gname" type="text" data-dr="${p}.name" value="${esc(g.name||'')}" aria-label="Group name">
-    ${pay}<span class="gtot">${show}</span>${note}<button class="btn sm" data-act="rmGroup" data-id="${id}" data-g="${g.id}" title="Remove the group; its lines stay">Ungroup</button></div></td></tr>`}
+    ${pay}<span class="gtot">${show}</span>${note}<button class="btn sm gadd" data-act="addLine" data-id="${id}" data-g="${g.id}" title="Add a line to this group">+ Line</button><button class="btn sm" data-act="rmGroup" data-id="${id}" data-g="${g.id}" title="Remove the group; its lines stay">Ungroup</button></div></td></tr>`}
 function newGroup(id,keys){const dr=ensureDraft(id);if(!Array.isArray(dr.groups))dr.groups=[];const g={id:uid(),name:'Group '+(dr.groups.length+1),from:'',f:''};dr.groups.push(g);(keys||[]).forEach(k=>{const l=dr.lines[+k];if(l)l.g=g.id});return g}
 function setGroup(id,keys,gid){const dr=ensureDraft(id),undo=snapDrafts();if(gid==='new')gid=newGroup(id,[]).id;
   keys.forEach(k=>{const l=dr.lines[+k];if(l){if(gid)l.g=gid;else delete l.g}});flash(id,keys);clearSel();saveDr();render();
@@ -829,11 +838,13 @@ function focusLine(id,i,f){setTimeout(()=>{const el=$('dl-'+id+'-'+i+'-'+f);if(e
 function insertLines(id,at,lines,replaceBlank){const undo=snapDrafts(),dr=ensureDraft(id);if(at==null||at>dr.lines.length)at=dr.lines.length;const dd0=nextDate(id,at);lines.forEach(l=>{if(!l.d)l.d=dd0});
   if(replaceBlank&&dr.lines[at]&&!dr.lines[at].n&&!(num(dr.lines[at].amt)>0))dr.lines.splice(at,1);
   dr.lines.splice(at,0,...lines);const keys=lines.map((_,j)=>at+j);setSel('draft',id,keys);flash(id,keys);saveDr();return undo}
-function pasteInto(id,at,text,replaceBlank){let lines;const c=ui.clip;
+function pasteInto(id,at,text,replaceBlank){let lines,g=null;const c=ui.clip;
   if(c&&(text==null||text.trim()===c.text.trim()))lines=c.items.map(it=>fitLine(it.l,id));
   else{lines=parsePaste(text);lines.forEach(applyMemo)}
   if(!lines.length)return toast('Nothing to paste: no amounts found.');
   if(ui.openAcc!==id){ui.openAcc=id;ui.openAt=Date.now()}
+  {const dr=ensureDraft(id);if(at!=null&&dr.lines[at])g=groupOf(id,dr.lines[at]);else if(at==null&&ui.lineAt&&ui.lineAt.acc===id){const sp=lineSpot(id);g=sp.g;at=sp.at}}
+  if(g!=null)lines.forEach(l=>{if(g)l.g=g;else delete l.g});
   const undo=insertLines(id,at,lines,replaceBlank);render();toastU(plural(lines.length,'line')+' pasted into '+acc(id).name,undo)}
 function reorderLines(id,keys,to,copy,g){const dr=ensureDraft(id),idx=keys.map(Number).sort((a,b)=>a-b).filter(i=>dr.lines[i]);if(!idx.length)return;
   const sameG=g==null||idx.every(i=>groupOf(id,dr.lines[i])===(g||''));if(!copy&&sameG&&idx.length===1&&(to===idx[0]||to===idx[0]+1))return render();
@@ -986,13 +997,13 @@ const acts={
   openAcc(d){if(ui.sel.kind==='draft')clearSel();ui.openAcc=ui.openAcc===d.id?'':d.id;ui.openAt=Date.now();ui.confirm='';render()},
   togglePaste(d){ui.pasteOpen=ui.pasteOpen===d.id?'':d.id;render();if(ui.pasteOpen)setTimeout(()=>{const el=$('paste-'+d.id);if(el)el.focus()},60)},
   paste(d){const L=parsePaste(ui.paste[d.id]);if(!L.length)return toast('No amounts found in what you pasted.');L.forEach(applyMemo);const dr=ensureDraft(d.id);dr.lines=dr.lines.filter(l=>l.n||num(l.amt)>0).concat(L);ui.paste[d.id]='';ui.pasteOpen='';saveDr();render();toast(L.length+' line'+(L.length>1?'s':'')+' added. Check the types and categories.')},
-  billLine(d){const c=cat(d.c);if(!c)return;const dr=ensureDraft(d.id);dr.lines=dr.lines.filter(l=>l.n||num(l.amt)>0);const cu=curOf(d.id);dr.lines.push({n:c.name,amt:+c.budget?(cu===C.settings.base?+c.budget:r2(+c.budget/fxOf(cu))):'',k:'out',c:c.id,f:'',d:nextDate(d.id)});saveDr();render()},
+  billLine(d){const c=cat(d.c);if(!c)return;const dr=ensureDraft(d.id);dr.lines=dr.lines.filter(l=>l.n||num(l.amt)>0);const cu=curOf(d.id);const sp=lineSpot(d.id),nl={n:c.name,amt:+c.budget?(cu===C.settings.base?+c.budget:r2(+c.budget/fxOf(cu))):'',k:'out',c:c.id,f:'',d:nextDate(d.id,sp.at)};if(sp.g)nl.g=sp.g;dr.lines.splice(sp.at,0,nl);clearSel();saveDr();render();if(sp.g){const g=dGroups(d.id).find(x=>x.id===sp.g);toast(c.name+' added to '+((g&&g.name)||'the group'))}},
   checked(d){const a=acc(d.id);if(a){a.checked=today();saveCfg();render();toast(a.name+' marked as checked')}},
   async adjust(d){const a=acc(d.id),diff=draftDiff(d.id,balances());if(!a||!diff)return;const x={id:uid(),t:'adjust',d:ui.dd||today(),a:a.id,amt:diff,base:toBase(diff,a.id),n:'Balance correction'};if(!await putTx(x))return;
     const pending=((D.cards[a.id]||{}).lines||[]).some(l=>num(l.amt)>0);if(!pending){a.checked=today();saveCfg()}const y=clone(x);record('Correction on '+a.name,()=>delTx(y.id),()=>putTx(clone(y)));render();toast('Correction of '+fmt(diff,a.cur)+' recorded on '+a.name+(pending?'. Post your lines and it will match.':''),true)},
   addGroup(d){const undo=snapDrafts(),keys=selOn('draft',d.id)?ui.sel.keys.slice():[];const g=newGroup(d.id,keys);clearSel();saveDr();render();toastU((g.name)+' added'+(keys.length?' with '+plural(keys.length,'line'):'. Drag lines onto it.'),undo);setTimeout(()=>{const el=$('dg-'+d.id+'-'+(dGroups(d.id).length-1)+'-n');if(el){el.focus();el.select()}},80)},
   rmGroup(d){const dr=ensureDraft(d.id),undo=snapDrafts();dr.groups=dGroups(d.id).filter(g=>g.id!==d.g);dr.lines.forEach(l=>{if(l.g===d.g)delete l.g});saveDr();render();toastU('Group removed; its lines stay',undo)},
-  addLine(d){const nl={n:'',amt:'',c:'',f:'',k:'out',d:nextDate(d.id)};ensureDraft(d.id).lines.push(nl);saveDr();render();const i=D.cards[d.id].lines.length-1;setTimeout(()=>{const el=$('dl-'+d.id+'-'+i+'-n');if(el)el.focus()},60)},
+  addLine(d){const dr=ensureDraft(d.id),sp=lineSpot(d.id,d.g,d.after),nl={n:'',amt:'',c:'',f:'',k:'out',d:nextDate(d.id,sp.at)};if(sp.g)nl.g=sp.g;dr.lines.splice(sp.at,0,nl);shiftSel(d.id,sp.at);ui.lineAt={acc:d.id,g:sp.g,i:sp.at};saveDr();render();const i=sp.at;setTimeout(()=>{const el=$('dl-'+d.id+'-'+i+'-n');if(el)el.focus()},60)},
   rmLine(d){ensureDraft(d.id).lines.splice(+d.i,1);saveDr();render()},
   async post(d){if(ui.busy)return;const a=acc(d.id),dr=ensureDraft(d.id),only=selOn('draft',d.id)?new Set(selIdx()):null,L=dr.lines.filter((l,i)=>num(l.amt)>0&&(!only||only.has(i)));if(!L.length)return toast(only?'The selected lines have no amount.':'Nothing to post.');const X=[],G=dGroups(d.id),gOf=l=>G.find(g=>g.id===l.g);
     for(const l0 of L){const g=gOf(l0),l=clone(l0);if(g&&g.f&&!l.f&&(!isCard(a)||isSav(g.from)))l.f=g.f;const x=buildTx(lineForm(d.id,l));if(typeof x==='string')return toast('"'+(l.n||fmt(num(l.amt),a.cur))+'": '+x);if(l.plan)x.plan=l.plan;x.id=uid();X.push(x)}
@@ -1043,7 +1054,7 @@ document.addEventListener('change',async e=>{const ds=e.target.dataset,el=e.targ
 document.addEventListener('keydown',e=>{const tg=e.target,typing=/INPUT|SELECT|TEXTAREA/.test(tg.tagName||'');
   if(e.key==='Escape'){if(ui.edit){ui.edit=null;render()}else if(ui.desk&&window.matchMedia&&matchMedia('(max-width:900px)').matches)setDesk(false)}
   if(e.key==='n'&&me&&!typing&&!e.metaKey&&!e.ctrlKey&&!ui.edit){e.preventDefault();setDesk(true,true)}
-  if(e.key==='Enter'&&tg.tagName==='INPUT'){const id=tg.id||'';if(id.startsWith('dl-')){const m=id.match(/^dl-(.+)-(\d+)-[a-z]$/);if(m){tg.dispatchEvent(new Event('change',{bubbles:true}));acts.addLine({id:m[1]})}}else if(id.startsWith('pw-'))acts.changePass();else if(id.startsWith('qa-'))acts.addTx();else if(id.startsWith('edit-'))acts.saveEdit()}});
+  if(e.key==='Enter'&&tg.tagName==='INPUT'){const id=tg.id||'';if(id.startsWith('dl-')){const m=id.match(/^dl-(.+)-(\d+)-[a-z]$/);if(m){tg.dispatchEvent(new Event('change',{bubbles:true}));const l=((D.cards[m[1]]||{}).lines||[])[+m[2]];acts.addLine(l?{id:m[1],after:m[2],g:groupOf(m[1],l)}:{id:m[1]})}}else if(id.startsWith('dg-')){const m=id.match(/^dg-(.+)-(\d+)-n$/),g=m&&dGroups(m[1])[+m[2]];if(g){tg.dispatchEvent(new Event('change',{bubbles:true}));acts.addLine({id:m[1],g:g.id})}}else if(id.startsWith('pw-'))acts.changePass();else if(id.startsWith('qa-'))acts.addTx();else if(id.startsWith('edit-'))acts.saveEdit()}});
 boot();
 
 /* ---------- create a fund straight from any fund picker ---------- */
@@ -1686,3 +1697,4 @@ document.addEventListener('click',e=>{if(notesPin!=null&&!e.target.closest('#nw-
 document.addEventListener('keydown',e=>{if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key||'').toLowerCase()==='n'&&me&&loaded&&feat('notes')){e.preventDefault();e.stopPropagation();if(!notesOpen)acts.notesT();else{const t=$('nw-ta');if(t&&document.activeElement!==t)t.focus();else acts.notesT()}}},true);
 addEventListener('resize',()=>{notesLayout();placeWidgets()});
 {const _p2=paint;paint=function(){_p2.apply(this,arguments);try{updNotes()}catch(e){console.error(e)}}}
+{const _p=paint;paint=function(){_p.apply(this,arguments);try{lineBtn()}catch(e){}}}
