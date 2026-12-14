@@ -1530,20 +1530,22 @@ Object.assign(acts,{
 const NOTE_KW={total:'total',sum:'total',suma:'total',subtotal:'total',prev:'prev',ans:'prev',anterior:'prev'};
 const NOTE_MONTHS=/^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|ene|abr|ago|dic|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|january|february|march|april|june|july|august|september|october|november|december)$/i;
 const NOTE_USD=/^(usd|dolares|dólares|dollars|dolar|dólar|dollar)$/i, NOTE_BASE=/^(crc|colones|colon|colón)$/i;
-function notesEval(text,fx){fx=+fx>0?+fx:1;const L=String(text||'').split('\n'),out=[],vars=new Map();let scope=0;
+function notesEval(text,fx){fx=+fx>0?+fx:1;const L=String(text||'').split('\n'),out=[],vars=new Map();let scope=0,grp=null;
+  const close=()=>{const M=grp?grp.m:[];if(M.length>1&&!M.some(o=>o.isTotal||o.tok.some(t=>t.isTotal))){let v=0,unit;M.forEach(o=>{v+=o.v;unit=unit===undefined?o.unit:unit===o.unit?unit:'BASE'});unit=unit||null;
+    out[grp.h]={i:grp.h,kind:'sub',head:out[grp.h].kind==='head',v,unit,refs:M.map(o=>o.i),parts:[{sub:M}],isTotal:true,tok:[],expr:'',single:false}}grp=null};
   const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
   L.forEach((raw,i)=>{const line=raw.trim();
     if(!line){out.push({i,kind:'blank'});return}
-    if(/^#/.test(line)){out.push({i,kind:'head'});scope=i+1;return}
+    if(/^#/.test(line)){close();out.push({i,kind:'head'});scope=i+1;grp={h:i,m:[]};return}
     if(/^\/\//.test(line)){out.push({i,kind:'text'});return}
     // "name = expression" or "name: expression" stores a value under that name when the right side is math
     let name=null,body=line;const am=line.match(/^([^=:\d₡$+\-*\/()%]{1,40}?)\s*[=:]\s*(.+)$/);
     if(am){name=am[1].replace(/^[-•*]\s*/,'').trim();body=am[2]}
     const r=noteLine(body,i,out,vars,scope,fx,norm);
-    if(!r){out.push({i,kind:'text'});return}
+    if(!r){if(/:$/.test(line)||i===0||!L[i-1].trim()){close();scope=i+1;grp={h:i,m:[]}}out.push({i,kind:'text'});return}
     r.i=i;r.kind='math';if(name){r.name=name;if(norm(name))vars.set(norm(name),{v:r.v,unit:r.unit,line:i,name})}
-    out.push(r);if(r.isTotal)scope=i+1});
-  return out}
+    out.push(r);if(grp)grp.m.push(r);if(r.isTotal){scope=i+1;grp=null}});
+  close();return out}
 // "1,500" and "1,500,000" are thousands, "98,72" is a decimal comma, "1.500,50" uses dots for thousands, "1.500.000" too
 function noteNum(r){const c=r.lastIndexOf(','),d=r.lastIndexOf('.');
   if(c>=0&&d>=0)return c>d?parseFloat(r.replace(/\./g,'').replace(/,/g,'.')):parseFloat(r.replace(/,/g,''));
@@ -1571,7 +1573,7 @@ function noteLine(s,i,out,vars,scope,fx,norm){
       let hit=null;for(const nm of names){const n=nm.split(' ').length;const cand=norm(raw.slice(k,k+n).map(x=>x.w||'').join(' '));if(raw.slice(k,k+n).every(x=>x.t==='w')&&cand===nm){hit={nm,n};break}}
       if(hit){const vv=vars.get(hit.nm);tk.push({t:'n',v:vv.unit==='USD'?vv.v/fx:vv.v,cur:vv.unit,raw:vv.name,label:label.join(' '),ref:vv.line,isVar:true});label=[];k+=hit.n-1;used=true;continue}
       const lw=t.w.toLowerCase(),kw=NOTE_KW[lw];
-      if(kw==='total'){let v=0,refs=[],unit=null,parts=[];for(const o of out){if(o.i>=scope&&o.kind==='math'){v+=o.v;refs.push(o.i);parts.push(o);unit=unit===null?o.unit:unit===o.unit?unit:'BASE'}}
+      if(kw==='total'){let v=0,refs=[],unit,parts=[];for(const o of out){if(o.i>=scope&&o.kind==='math'){v+=o.v;refs.push(o.i);parts.push(o);unit=unit===undefined?o.unit:unit===o.unit?unit:'BASE'}}unit=unit||null;
         tk.push({t:'n',v:unit==='USD'?v/fx:v,cur:unit,raw:'total',label:'',refs,isTotal:true,parts});label=[];used=true;continue}
       if(kw==='prev'){const p=[...out].reverse().find(o=>o.kind==='math');if(p){tk.push({t:'n',v:p.unit==='USD'?p.v/fx:p.v,cur:p.unit,raw:'previous',label:'',ref:p.i});used=true}label=[];continue}
       if((lw==='in'||lw==='en'||lw==='to'||lw==='a')&&k>=raw.length-2){const nx=raw[k+1];
@@ -1665,20 +1667,20 @@ function wireNotes(w,ta){
 let notesRes=[];
 function notesCalc(){const ta=$('nw-ta');if(!ta)return;notesRes=notesEval(ta.value,notesFx());
   const lines=ta.value.split('\n'),mir=$('nw-mir');
-  mir.innerHTML=lines.map((l,i)=>`<div class="nl ${notesRes[i]?notesRes[i].kind:''}" data-i="${i}">${esc(l)||'&#8203;'}</div>`).join('')+'<div class="nl">&#8203;</div>';
-  $('nw-res').innerHTML=notesRes.map(r=>r.kind==='math'?`<button class="nr${r.isTotal?' tot':''}${r.single&&!r.isTotal&&!r.name?' one':''}" data-act="notesPin" data-i="${r.i}" title="Click for details">${esc(notesFmt(r.v,r.unit))}</button>`:'').join('');
+  mir.innerHTML=lines.map((l,i)=>`<div class="nl ${notesRes[i]?notesRes[i].kind+(notesRes[i].head?' head':''):''}" data-i="${i}">${esc(l)||'&#8203;'}</div>`).join('')+'<div class="nl">&#8203;</div>';
+  $('nw-res').innerHTML=notesRes.map(r=>r.kind==='sub'?`<button class="nr tot sub" data-act="notesPin" data-i="${r.i}" title="Subtotal of this group. Click for details">Σ ${esc(notesFmt(r.unit!=='USD'&&Math.abs(r.v)>=1000?Math.round(r.v):r.v,r.unit))}</button>`:r.kind==='math'?`<button class="nr${r.isTotal?' tot':''}${r.single&&!r.isTotal&&!r.name?' one':''}" data-act="notesPin" data-i="${r.i}" title="Click for details">${esc(notesFmt(r.v,r.unit))}</button>`:'').join('');
   notesLayout();notesStat()}
 function notesLayout(){const ta=$('nw-ta'),mir=$('nw-mir'),res=$('nw-res');if(!ta||!mir)return;
   mir.style.width=ta.clientWidth+'px';ta.style.height='auto';ta.style.height=Math.max(mir.scrollHeight,ta.scrollHeight)+'px';
   const rows=mir.children;res.querySelectorAll('.nr').forEach(b=>{const d=rows[+b.dataset.i];if(d)b.style.top=d.offsetTop+'px'})}
-function notesShow(i,pinned){const r=notesRes[i],pop=$('nw-pop'),b=document.querySelector(`#nw-res .nr[data-i="${i}"]`),body=$('nw-body');if(!r||r.kind!=='math'||!b)return notesHide();
+function notesShow(i,pinned){const r=notesRes[i],pop=$('nw-pop'),b=document.querySelector(`#nw-res .nr[data-i="${i}"]`),body=$('nw-body');if(!r||(r.kind!=='math'&&r.kind!=='sub')||!b)return notesHide();
   document.querySelectorAll('#nw-mir .nl').forEach(d=>{const k=+d.dataset.i;d.classList.toggle('src',k===i);d.classList.toggle('ref',r.refs.includes(k))});
   document.querySelectorAll('#nw-res .nr').forEach(x=>x.classList.toggle('on',x===b||r.refs.includes(+x.dataset.i)));
   const row=(l,v)=>`<div class="np-r"><span>${esc(l)}</span><b>${esc(v)}</b></div>`;let rows='';
   if(r.isTotal){const subs=r.parts[0].sub||[];rows=subs.map(o=>row(notesLabel(o.i),notesFmt(o.v,o.unit))).join('')||'<div class="np-r muted">Nothing above to add up yet.</div>'}
   else rows=r.parts.map(p=>row(p.isTotal?'total above':p.ref!=null&&!p.label?`${p.raw} (line ${p.ref+1})`:p.ref!=null?(p.label?p.label+' · ':'')+p.raw:(p.label||''),p.factor?(+p.n).toLocaleString('en-US',{maximumFractionDigits:4}):p.cur==='USD'&&r.unit!=='USD'?`$${(p.v/notesFx()).toLocaleString('en-US',{maximumFractionDigits:2})} → ${fmt(p.v)}`:!p.cur&&r.unit==='USD'?fmt(p.v):notesFmt(p.v,p.cur||r.unit))).join('');
   const usd=r.tok.some(t=>t.cur==='USD')&&r.unit!=='USD'||r.unit==='USD'&&r.tok.some(t=>t.cur==='BASE');
-  pop.innerHTML=`<div class="np-t">${r.name?esc(r.name):r.isTotal?'Total of the lines above':'How this was worked out'}</div>${rows}
+  pop.innerHTML=`<div class="np-t">${r.name?esc(r.name):r.kind==='sub'?'Subtotal of '+esc(notesLabel(r.i).replace(/^#+\s*/,'').replace(/:$/,'')):r.isTotal?'Total of the lines above':'How this was worked out'}</div>${rows}
     ${!r.isTotal&&!r.single?`<div class="np-x">${esc(notesExpr(r))}</div>`:''}<div class="np-r np-sum"><span>Result</span><b>${esc(notesFmt(r.v,r.unit))}</b></div>
     ${usd?`<div class="np-n">Dollars at ₡${notesFx().toLocaleString('en-US')} per $1 (your rate in Settings).</div>`:''}
     ${pinned?`<div class="np-a"><button class="btn sm" data-act="notesCopy" data-i="${i}">Copy</button><button class="btn sm pri" data-act="notesUse" data-i="${i}">Use as amount</button></div>`:''}`;
@@ -1688,10 +1690,10 @@ function notesShow(i,pinned){const r=notesRes[i],pop=$('nw-pop'),b=document.quer
 function notesHide(){const pop=$('nw-pop');if(pop){pop.hidden=true;pop.classList.remove('pinned')}document.querySelectorAll('#nw-mir .nl.src,#nw-mir .nl.ref').forEach(d=>d.classList.remove('src','ref'));document.querySelectorAll('#nw-res .nr.on').forEach(x=>x.classList.remove('on'))}
 function notesLabel(i){const ta=$('nw-ta'),l=(ta.value.split('\n')[i]||'').trim().replace(/^[-•*]\s*/,'');return l.length>30?l.slice(0,29)+'…':l}
 function notesStat(){const ta=$('nw-ta'),f=$('nw-f');if(!ta||!f)return;const a=ta.selectionStart,b=ta.selectionEnd,math=notesRes.filter(r=>r.kind==='math');
-  if(document.activeElement===ta&&b>a){const before=ta.value.slice(0,a).split('\n').length-1,after=ta.value.slice(0,b).split('\n').length-1;let vals=[],unit=null;
-    if(after>before){math.filter(r=>r.i>=before&&r.i<=after&&!r.isTotal).forEach(r=>{vals.push(r.v);unit=unit===null?r.unit:unit===r.unit?unit:'BASE'})}
-    else{const sub=notesEval(ta.value.slice(a,b).replace(/[+\-*\/×÷^=]/g,' '),notesFx());sub.forEach(r=>{if(r.kind==='math')r.parts.forEach(p=>{vals.push(p.v);unit=unit===null?p.cur:unit===p.cur?unit:'BASE'})})}
-    if(vals.length){const sum=vals.reduce((x,y)=>x+y,0);f.innerHTML=`<span>Selected: <b>${vals.length}</b> value${vals.length>1?'s':''}</span><span>Sum <b>${esc(notesFmt(sum,unit))}</b></span>${vals.length>1?`<span>Average <b>${esc(notesFmt(sum/vals.length,unit))}</b></span>`:''}`;return}}
+  if(document.activeElement===ta&&b>a){const before=ta.value.slice(0,a).split('\n').length-1,after=ta.value.slice(0,b).split('\n').length-1;let vals=[],unit;
+    if(after>before){math.filter(r=>r.i>=before&&r.i<=after&&!r.isTotal).forEach(r=>{vals.push(r.v);unit=unit===undefined?r.unit:unit===r.unit?unit:'BASE'})}
+    else{const sub=notesEval(ta.value.slice(a,b).replace(/[+\-*\/×÷^=]/g,' '),notesFx());sub.forEach(r=>{if(r.kind==='math')r.parts.forEach(p=>{vals.push(p.v);unit=unit===undefined?(p.cur||null):unit===(p.cur||null)?unit:'BASE'})})}
+    if(vals.length){unit=unit||null;const sum=vals.reduce((x,y)=>x+y,0);f.innerHTML=`<span>Selected: <b>${vals.length}</b> value${vals.length>1?'s':''}</span><span>Sum <b>${esc(notesFmt(sum,unit))}</b></span>${vals.length>1?`<span>Average <b>${esc(notesFmt(sum/vals.length,unit))}</b></span>`:''}`;return}}
   const tot=math.filter(r=>!r.isTotal).length;f.innerHTML=tot?`<span class="muted">Hover a result to see what went into it. Select lines to add them up.</span>`:`<span class="muted">Try “total”, “$40 in ₡”, “15% of 20000”, or “name = 5000”.</span>`}
 function placeWidgets(){const n=$('notesw'),a=$('accw');if(!a)return;const fl=a.parentNode===document.body&&!document.body.classList.contains('desk-open')&&innerWidth>900;a.style.right=fl&&n?(18+n.offsetWidth+10)+'px':''}
 Object.assign(acts,{
