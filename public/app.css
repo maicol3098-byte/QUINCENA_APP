@@ -598,3 +598,43 @@ button.cat{background:none;border:0;padding:0;cursor:pointer;font:inherit;color:
 .bar .bcat.st-start{width:40px;height:30px;margin-left:-6px}
 .brow .mood{color:var(--ink);font-weight:500}
 :root[data-cats="still"] .bar .bcat *{animation:none!important}
+
+/* notes widget */
+.nw{position:fixed;right:18px;bottom:18px;z-index:61}
+body.desk-open .nw{right:auto;left:18px}
+.nw-pill{gap:7px}
+.nw.open{width:420px;height:min(580px,74vh);display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--rule);border-radius:18px;box-shadow:var(--shadow);font-size:13px;animation:pop .25s var(--ease,ease)}
+.nw-h{display:flex;align-items:center;gap:8px;padding:12px 12px 8px 16px;border-bottom:1px solid var(--rule)}
+.nw-h b{font-size:14px;margin-right:4px}
+.nw-pg{flex:1;min-width:0;padding:5px 8px;border-radius:9px;border:1px solid var(--rule);background:var(--soft);color:var(--ink);font:inherit;font-size:12.5px}
+.nw-h .aw-x{display:grid;place-items:center;flex:none}
+.nw-del.arm{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red)}
+.nw-body{flex:1;overflow:auto;position:relative;scrollbar-width:thin}
+.nw-in{position:relative;min-height:100%;--lh:24px}
+.nw-ta,.nw-mir{box-sizing:border-box;margin:0;padding:12px 8px 40px 16px;font:inherit;font-size:14px;line-height:var(--lh);letter-spacing:0;tab-size:4;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
+.nw-mir{position:absolute;left:0;top:0;color:transparent;pointer-events:none}
+.nw-mir .nl{border-radius:6px;margin:0 -6px;padding:0 6px;transition:background .15s}
+.nw-mir .nl.head{color:var(--ink);font-weight:700;background:transparent}
+.nw-mir .nl.src{background:var(--accent-soft)}
+.nw-mir .nl.ref{background:color-mix(in srgb,var(--amber,#d9a23a) 22%,transparent)}
+.nw-ta{position:relative;z-index:1;display:block;width:calc(100% - 118px);min-height:100%;border:0;outline:0;resize:none;overflow:hidden;background:transparent;color:var(--ink);caret-color:var(--accent)}
+.nw-ta::placeholder{color:var(--muted);opacity:.85}
+.nw-res{position:absolute;top:0;right:0;width:118px;height:100%;border-left:1px dashed var(--rule)}
+.nr{position:absolute;right:8px;max-width:104px;height:var(--lh);margin-top:0;padding:0 7px;border:0;border-radius:7px;background:none;color:var(--accent);font:inherit;font-size:13.5px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;line-height:var(--lh)}
+.nr.one{color:var(--muted);font-weight:500}
+.nr.tot{color:var(--ink);background:var(--accent-soft)}
+.nr:hover,.nr.on,.nr:focus-visible{background:var(--accent);color:var(--on-accent);outline:0}
+.nw-pop{position:absolute;right:12px;width:290px;z-index:3;padding:12px 14px;border-radius:14px;background:var(--paper);border:1px solid var(--rule);box-shadow:0 14px 36px rgba(0,0,0,.2);font-size:12.5px;animation:pop .15s ease}
+.np-t{font-weight:700;font-size:13px;margin-bottom:6px}
+.np-r{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+.np-r span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.np-r b{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.np-x{margin:6px 0 2px;padding:6px 8px;border-radius:8px;background:var(--soft);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.np-sum{border-top:1px solid var(--rule);margin-top:6px;padding-top:7px}.np-sum b{color:var(--accent);font-size:14px}
+.np-n{color:var(--muted);font-size:11.5px;margin-top:4px}
+.np-a{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.nw-f{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 16px;border-top:1px solid var(--rule);font-size:12px;min-height:34px;align-items:center}
+.nw-f b{font-variant-numeric:tabular-nums}
+@media(max-width:900px){.nw.open{left:12px;right:12px;bottom:12px;width:auto;height:72vh}body.notes-open .accw{display:none}}
+.nw .nw-ta:focus,.nw .nw-ta:focus-visible{border:0;box-shadow:none;outline:0;background:transparent}
+.nw .nw-ta{border-radius:0;padding:12px 8px 40px 16px;min-width:0}

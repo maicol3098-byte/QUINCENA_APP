@@ -25,9 +25,10 @@ const FEATURES=[
   ['pace','Spending chart','A chart of spending against budget on Home.'],
   ['nospend','No-spend days','A monthly goal of days without spending.'],
   ['autopay','Funds pay card charges','When a card charge has a fund, posting it also records the payment from savings.'],
-  ['bankshift','Keep bank balances in step','Payments and transfers you record also move the bank balances typed on payday.']];
-const PRESETS={simple:{payday:0,funds:0,loans:0,monthly:0,currencies:0,interest:0,advice:1,widget:0,pace:0,nospend:0,autopay:0,bankshift:1},
-  standard:{payday:1,funds:1,loans:0,monthly:1,currencies:0,interest:0,advice:1,widget:0,pace:1,nospend:0,autopay:1,bankshift:1},
+  ['bankshift','Keep bank balances in step','Payments and transfers you record also move the bank balances typed on payday.'],
+  ['notes','Notes','A scratch pad for ideas and quick math, one click away on every page (Alt+N).']];
+const PRESETS={simple:{payday:0,funds:0,loans:0,monthly:0,currencies:0,interest:0,advice:1,widget:0,pace:0,nospend:0,autopay:0,bankshift:1,notes:1},
+  standard:{payday:1,funds:1,loans:0,monthly:1,currencies:0,interest:0,advice:1,widget:0,pace:1,nospend:0,autopay:1,bankshift:1,notes:1},
   full:Object.fromEntries(FEATURES.map(f=>[f[0],1]))};
 const PRESET_INFO={simple:['Simple','Log what you spend and earn, set budgets, see where the money goes.'],standard:['Standard','Adds the payday check, savings funds and monthly payments.'],full:['Everything','Every tool: loans, currencies, interest, the accounts widget and more.']};
 function feat(k){const f=C.settings.features;if(!f)return true;if(k==='loans'&&!feat('funds'))return false;if(k==='widget'&&!feat('payday'))return false;if(k==='autopay'&&!feat('funds'))return false;return f[k]!=null?!!f[k]:!!PRESETS.standard[k]}
@@ -1510,3 +1511,178 @@ Object.assign(acts,{
   gsAcc(){const g=ui.gs,n=(g.name||'').trim();if(!n)return toast('Give the account a name.');const sv=g.kind==='savings',a={id:uid(),name:n,kind:sv?'bank':g.kind,cur:C.settings.base,open:r2(num(g.open))};if(sv)a.savings=true;C.accounts.push(a);saveCfg();ui.gs={name:'',kind:g.kind,open:''};render();setTimeout(()=>{const e=$('gs-name');if(e)e.focus()},40)},
   gsCats(){Object.entries(STARTER).forEach(([k,L])=>L.forEach(([n])=>{if(!C.cats.some(c=>c.kind===k&&c.name===n))C.cats.push({id:uid(),name:n,kind:k,budget:''})}));saveCfg();render()},
   gsDone(){if(!C.accounts.length)return;delete C.settings.fresh;saveCfg();refreshTabs();render();toast('All set. Press Add to record your first movement.')}});
+/* ---------- notes: a scratch pad where lines with numbers become math ---------- */
+// One pass over the text. Each line becomes text, a heading, or math with a value, the parts that made it,
+// and the other lines it used (for highlighting). fx: base-currency units per dollar.
+const NOTE_KW={total:'total',sum:'total',suma:'total',subtotal:'total',prev:'prev',ans:'prev',anterior:'prev'};
+const NOTE_MONTHS=/^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|ene|abr|ago|dic|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|january|february|march|april|june|july|august|september|october|november|december)$/i;
+const NOTE_USD=/^(usd|dolares|dólares|dollars|dolar|dólar|dollar)$/i, NOTE_BASE=/^(crc|colones|colon|colón)$/i;
+function notesEval(text,fx){fx=+fx>0?+fx:1;const L=String(text||'').split('\n'),out=[],vars=new Map();let scope=0;
+  const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+  L.forEach((raw,i)=>{const line=raw.trim();
+    if(!line){out.push({i,kind:'blank'});return}
+    if(/^#/.test(line)){out.push({i,kind:'head'});scope=i+1;return}
+    if(/^\/\//.test(line)){out.push({i,kind:'text'});return}
+    // "name = expression" or "name: expression" stores a value under that name when the right side is math
+    let name=null,body=line;const am=line.match(/^([^=:\d₡$+\-*\/()%]{1,40}?)\s*[=:]\s*(.+)$/);
+    if(am){name=am[1].replace(/^[-•*]\s*/,'').trim();body=am[2]}
+    const r=noteLine(body,i,out,vars,scope,fx,norm);
+    if(!r){out.push({i,kind:'text'});return}
+    r.i=i;r.kind='math';if(name){r.name=name;if(norm(name))vars.set(norm(name),{v:r.v,unit:r.unit,line:i,name})}
+    out.push(r);if(r.isTotal)scope=i+1});
+  return out}
+function noteLine(s,i,out,vars,scope,fx,norm){
+  s=s.replace(/=\s*$/,'');if(/\d/.test(s.replace(/\(?\b\d{1,2}\/\d{1,2}\b\)?/g,'')))s=s.replace(/(^|[^\d\s(+\-*\/])\s*\(?\b(\d{1,2})\/(\d{1,2})\b\)?(?=\s+[^\d\s+\-*\/]|\s*$|\s+\d)/g,'$1 ');s=s.replace(/\b\d{1,2}:\d{2}\b/g,' ').replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g,' ');
+  // raw tokens
+  const re=/(US\$|[₡$])?\s?(\d[\d,]*(?:\.\d+)?|\.\d+)(?:\s?(k|K|mil|M)(?![A-Za-z]))?(%?)([A-Za-zÀ-ÿ]*)|([A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ_']*)|([+\-*\/×÷^()x])|(\S)/g;
+  const raw=[];let m;
+  while((m=re.exec(s))){
+    if(m[2]!=null){if(m[5]&&!/^(x)$/i.test(m[5])){raw.push({t:'w',w:m[0]});continue}
+      let v=parseFloat(m[2].replace(/,/g,''));const suf=m[3];if(suf==='k'||suf==='K'||suf==='mil')v*=1e3;else if(suf==='M')v*=1e6;
+      const cur=m[1]?(m[1]==='₡'?'BASE':'USD'):null;raw.push({t:'n',v,cur,pct:!!m[4],raw:m[0].trim(),gap:m.index>0&&/\s/.test(s[m.index-1]||' ')});
+      if(m[5])raw.push({t:'o',o:'*'});continue}
+    if(m[6]){raw.push({t:'w',w:m[6]});continue}
+    if(m[7]){raw.push({t:'o',o:m[7],tight:/\d|\(/.test(s[m.index+1]||'')});continue}
+  }
+  // join multi-word names, keywords, currency words, "x" as times, labels
+  const tk=[],names=[...vars.keys()].sort((a,b)=>b.length-a.length);let label=[],target=null,used=false;
+  for(let k=0;k<raw.length;k++){const t=raw[k];
+    if(t.t==='w'){
+      // a stored name, possibly several words long
+      let hit=null;for(const nm of names){const n=nm.split(' ').length;const cand=norm(raw.slice(k,k+n).map(x=>x.w||'').join(' '));if(raw.slice(k,k+n).every(x=>x.t==='w')&&cand===nm){hit={nm,n};break}}
+      if(hit){const vv=vars.get(hit.nm);tk.push({t:'n',v:vv.v,cur:vv.unit,raw:vv.name,label:label.join(' '),ref:vv.line,isVar:true});label=[];k+=hit.n-1;used=true;continue}
+      const lw=t.w.toLowerCase(),kw=NOTE_KW[lw];
+      if(kw==='total'){let v=0,refs=[],unit=null,parts=[];for(const o of out){if(o.i>=scope&&o.kind==='math'){v+=o.v;refs.push(o.i);parts.push(o);unit=unit===null?o.unit:unit===o.unit?unit:'BASE'}}
+        tk.push({t:'n',v,cur:unit,raw:'total',label:'',refs,isTotal:true,parts});label=[];used=true;continue}
+      if(kw==='prev'){const p=[...out].reverse().find(o=>o.kind==='math');if(p){tk.push({t:'n',v:p.v,cur:p.unit,raw:'previous',label:'',ref:p.i});used=true}label=[];continue}
+      if((lw==='in'||lw==='en'||lw==='to'||lw==='a')&&k>=raw.length-2){const nx=raw[k+1];
+        if(nx&&nx.t==='w'&&NOTE_USD.test(nx.w)){target='USD';k++;continue}if(nx&&nx.t==='w'&&NOTE_BASE.test(nx.w)){target='BASE';k++;continue}}
+      if(NOTE_USD.test(lw)||NOTE_BASE.test(lw)){const pv=tk[tk.length-1];if(pv&&pv.t==='n'&&!pv.cur&&!pv.isVar){pv.cur=NOTE_USD.test(lw)?'USD':'BASE';continue}}
+      if((lw==='of'||lw==='de')&&tk.length&&tk[tk.length-1].pct){tk.push({t:'of'});continue}
+      if(lw==='x'&&tk.length&&(tk[tk.length-1].t==='n'||tk[tk.length-1].t===')')&&raw[k+1]&&(raw[k+1].t==='n'||raw[k+1].o==='(')){tk.push({t:'o',o:'*'});continue}
+      if(lw==='por'&&tk.length&&tk[tk.length-1].t==='n'&&raw[k+1]&&raw[k+1].t==='n'){tk.push({t:'o',o:'*'});continue}
+      label.push(t.w);continue}
+    if(t.t==='n'){const prevW=raw[k-1]&&raw[k-1].t==='w'?raw[k-1].w:'';if(NOTE_MONTHS.test(prevW)&&!t.cur){label=[];continue}
+      const nt=Object.assign({},t,{label:label.join(' ')});label=[];
+      if(nt.cur==='USD')nt.v=nt.v;tk.push(nt);used=true;continue}
+    if(t.t==='o'){let o=t.o==='×'||t.o==='x'?'*':t.o==='÷'?'/':t.o;
+      if(o==='$'||o==='₡'){if(k>=raw.length-1&&tk.length){target=o==='$'?'USD':'BASE'}continue}
+      const pv=tk[tk.length-1];
+      if(o==='-'&&!t.tight&&(!pv||pv.t==='o'||pv.t==='(')){continue}           // a dash used as a bullet or separator
+      if(o==='('||o===')'){tk.push({t:o});continue}
+      tk.push({t:'o',o});continue}
+  }
+  // a trailing "in $" written with the symbol
+  if(!target){const tm=s.match(/\b(in|en|to|a)\s*(US\$|\$|₡)\s*$/i);if(tm)target=tm[2]==='₡'?'BASE':'USD'}
+  if(!used)return null;
+  // implicit "+" between values written side by side ("súper 15000 uber 3500")
+  const T=[];tk.forEach(t=>{const pv=T[T.length-1];if(pv&&(pv.t==='n'||pv.t===')')&&(t.t==='n'||t.t==='('))T.push({t:'o',o:'+',implicit:true});T.push(t)});
+  while(T.length&&T[T.length-1].t==='o')T.pop();
+  if(!T.length)return null;
+  // units: dollars convert at fx; the result shows in dollars when only dollars were used
+  const curs=new Set(T.filter(t=>t.t==='n'&&t.cur).map(t=>t.cur));
+  const unit=target||(curs.size===1?[...curs][0]:curs.size>1?'BASE':null);
+  const valOf=t=>t.cur==='USD'?t.v*fx:t.v;
+  let p=0;const peek=()=>T[p],eat=()=>T[p++];
+  function expr(){let a=term();while(peek()&&peek().t==='o'&&(peek().o==='+'||peek().o==='-')){const o=eat().o,b=term();
+      if(b.pct)a={v:a.v*(1+(o==='+'?1:-1)*b.v),s:`${a.s} ${o==='-'?'−':'+'} ${b.s}`};else a={v:o==='+'?a.v+b.v:a.v-b.v,s:`${a.s} ${o==='-'?'−':'+'} ${b.s}`}}return a}
+  function term(){let a=pow();while(peek()&&peek().t==='o'&&(peek().o==='*'||peek().o==='/')){const o=eat().o,b=pow();const bv=b.pct?b.v:b.v;
+      if(o==='/'&&!bv)throw 0;a={v:o==='*'?a.v*bv:a.v/bv,s:`${a.s} ${o==='*'?'×':'÷'} ${b.s}`}}return a}
+  function pow(){let a=un();if(peek()&&peek().t==='o'&&peek().o==='^'){eat();const b=pow();a={v:Math.pow(a.v,b.v),s:`${a.s}^${b.s}`}}return a}
+  function un(){if(peek()&&peek().t==='o'&&peek().o==='-'){eat();const a=un();return{v:-a.v,s:'−'+a.s,pct:a.pct}}if(peek()&&peek().t==='o'&&peek().o==='+'){eat();return un()}return prim()}
+  function prim(){const t=eat();if(!t)throw 0;
+    if(t.t==='('){const a=expr();if(!peek()||peek().t!==')')throw 0;eat();return{v:a.v,s:`(${a.s})`}}
+    if(t.t==='n'){if(t.pct){const pv=t.v/100;if(peek()&&peek().t==='of'){eat();const b=un();return{v:pv*b.v,s:`${t.raw} of ${b.s}`}}return{v:pv,s:t.raw,pct:true}}
+      return{v:valOf(t),s:'{'+T.indexOf(t)+'}'}}
+    throw 0}
+  let res;try{res=expr();if(p<T.length)return null}catch(e){return null}
+  if(!isFinite(res.v))return null;
+  const parts=T.filter(t=>t.t==='n'&&!t.pct).map(t=>({label:t.label||'',raw:t.raw,v:valOf(t),cur:t.cur,ref:t.ref,refs:t.refs,isTotal:t.isTotal,sub:t.parts}));
+  const refs=[...new Set(T.flatMap(t=>t.refs||(t.ref!=null?[t.ref]:[])))];
+  return{v:res.v,unit,expr:res.s,tok:T,parts,refs,isTotal:T.length===1&&!!T[0].isTotal,single:T.filter(t=>t.t==='n').length===1}}
+
+// ---- notes widget: lives outside the page, so typing never redraws the app ----
+let notesOpen=false,notesPin=null,notesT=0,notesDelArm=0;
+try{notesOpen=localStorage.getItem('moneta-notes')==='1'}catch(e){}
+function notesData(){if(!C.notes||!Array.isArray(C.notes.pages)||!C.notes.pages.length){C.notes={pages:[{id:uid(),text:'',upd:Date.now()}]};C.notes.cur=C.notes.pages[0].id}
+  if(!C.notes.pages.some(p=>p.id===C.notes.cur))C.notes.cur=C.notes.pages[0].id;return C.notes}
+const notesPage=()=>{const n=notesData();return n.pages.find(p=>p.id===n.cur)};
+const notesTitle=p=>{const l=(p.text||'').split('\n').map(x=>x.replace(/^#+\s*/,'').trim()).find(Boolean);return l?(l.length>28?l.slice(0,27)+'…':l):'Empty page'};
+const notesFx=()=>+(C.settings.fx)||1;
+function notesFmt(v,unit){if(unit==='USD')return'$'+(v/notesFx()).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  if(unit==='BASE')return fmt(v);const a=Math.abs(v),d=Math.abs(a-Math.round(a))>0.004?2:0;return(v<0?'−':'')+a.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})}
+function notesTokFmt(t){if(t.isTotal)return'total';if(t.isVar)return t.raw;if(t.cur==='USD')return'$'+(+t.v).toLocaleString('en-US',{maximumFractionDigits:2});return notesFmt(t.v,t.cur==='BASE'?'BASE':null)}
+const notesExpr=r=>r.expr.replace(/\{(\d+)\}/g,(_,k)=>notesTokFmt(r.tok[+k]));
+const NOTES_HINT='Write anything. Lines with numbers do the math:\n\nsúper 15000 + uber 3500\nrenta = 250000\nrenta / 2\n$40 in ₡\n15% of 20000\ntotal';
+function updNotes(){let w=$('notesw');
+  if(!me||!loaded||!feat('notes')){if(w)w.remove();document.body.classList.remove('has-notes','notes-open');placeWidgets();return}
+  document.body.classList.add('has-notes');document.body.classList.toggle('notes-open',notesOpen);
+  if(!w){w=document.createElement('div');w.id='notesw';document.body.appendChild(w)}
+  if(!notesOpen){if(!w.classList.contains('min')){w.className='nw min';w.innerHTML=`<button class="aw-pill nw-pill" data-act="notesT" title="Notes (Alt+N)" aria-label="Open notes (Alt+N)"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Notes</button>`}placeWidgets();return}
+  const n=notesData(),pg=notesPage();
+  if(!w.classList.contains('open')){w.className='nw open';w.innerHTML=`<div class="nw-h"><b>Notes</b><select class="nw-pg" id="nw-pg" aria-label="Page"></select>
+    <button class="aw-x" data-act="notesNew" title="New page" aria-label="New page">+</button><button class="aw-x nw-del" data-act="notesDel" title="Delete this page" aria-label="Delete this page"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="aw-x" data-act="notesT" title="Minimize (Alt+N)" aria-label="Minimize notes">–</button></div>
+    <div class="nw-body" id="nw-body"><div class="nw-in"><div class="nw-mir" id="nw-mir" aria-hidden="true"></div><textarea id="nw-ta" class="nw-ta" spellcheck="false" placeholder="${esc(NOTES_HINT)}" aria-label="Notes"></textarea><div class="nw-res" id="nw-res"></div></div></div>
+    <div class="nw-pop" id="nw-pop" hidden></div><div class="nw-f" id="nw-f"></div>`;
+    const ta=$('nw-ta');ta.value=pg.text||'';wireNotes(w,ta)}
+  const sel=$('nw-pg');sel.innerHTML=n.pages.map(p=>`<option value="${esc(p.id)}"${p.id===n.cur?' selected':''}>${esc(notesTitle(p))}</option>`).join('');
+  const ta=$('nw-ta');if(ta.dataset.pg!==pg.id||(document.activeElement!==ta&&ta.value!==(pg.text||''))){ta.value=pg.text||'';ta.dataset.pg=pg.id;notesPin=null}
+  w.querySelector('.nw-del').classList.toggle('arm',notesDelArm>Date.now());
+  notesCalc();placeWidgets()}
+function wireNotes(w,ta){
+  ['input','keydown','keyup','change','paste'].forEach(ev=>ta.addEventListener(ev,e=>e.stopPropagation()));
+  ta.addEventListener('input',()=>{const pg=notesPage();pg.text=ta.value;pg.upd=Date.now();notesPin=null;notesCalc();clearTimeout(notesT);notesT=setTimeout(()=>{saveCfg();const s=$('nw-pg'),o=s&&s.selectedOptions[0];if(o)o.textContent=notesTitle(pg)},600)});
+  ta.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();acts.notesT()}});
+  ['select','keyup','mouseup','focus','blur'].forEach(ev=>ta.addEventListener(ev,notesStat));
+  const sel=$('nw-pg');['change','input'].forEach(ev=>sel.addEventListener(ev,e=>{e.stopPropagation();if(ev==='change'){notesData().cur=sel.value;saveCfg();notesPin=null;updNotes()}}));
+  const res=$('nw-res');
+  res.addEventListener('mouseover',e=>{const b=e.target.closest('.nr');if(b&&notesPin==null)notesShow(+b.dataset.i,false)});
+  res.addEventListener('mouseleave',()=>{if(notesPin==null)notesHide()});
+  res.addEventListener('focusin',e=>{const b=e.target.closest('.nr');if(b&&notesPin==null)notesShow(+b.dataset.i,false)});
+  $('nw-body').addEventListener('scroll',()=>{if(notesPin!=null)notesShow(notesPin,true);else notesHide()});
+  new ResizeObserver(()=>notesLayout()).observe(ta)}
+let notesRes=[];
+function notesCalc(){const ta=$('nw-ta');if(!ta)return;notesRes=notesEval(ta.value,notesFx());
+  const lines=ta.value.split('\n'),mir=$('nw-mir');
+  mir.innerHTML=lines.map((l,i)=>`<div class="nl ${notesRes[i]?notesRes[i].kind:''}" data-i="${i}">${esc(l)||'&#8203;'}</div>`).join('')+'<div class="nl">&#8203;</div>';
+  $('nw-res').innerHTML=notesRes.map(r=>r.kind==='math'?`<button class="nr${r.isTotal?' tot':''}${r.single&&!r.isTotal&&!r.name?' one':''}" data-act="notesPin" data-i="${r.i}" title="Click for details">${esc(notesFmt(r.v,r.unit))}</button>`:'').join('');
+  notesLayout();notesStat()}
+function notesLayout(){const ta=$('nw-ta'),mir=$('nw-mir'),res=$('nw-res');if(!ta||!mir)return;
+  mir.style.width=ta.clientWidth+'px';ta.style.height='auto';ta.style.height=Math.max(mir.scrollHeight,ta.scrollHeight)+'px';
+  const rows=mir.children;res.querySelectorAll('.nr').forEach(b=>{const d=rows[+b.dataset.i];if(d)b.style.top=d.offsetTop+'px'})}
+function notesShow(i,pinned){const r=notesRes[i],pop=$('nw-pop'),b=document.querySelector(`#nw-res .nr[data-i="${i}"]`),body=$('nw-body');if(!r||r.kind!=='math'||!b)return notesHide();
+  document.querySelectorAll('#nw-mir .nl').forEach(d=>{const k=+d.dataset.i;d.classList.toggle('src',k===i);d.classList.toggle('ref',r.refs.includes(k))});
+  document.querySelectorAll('#nw-res .nr').forEach(x=>x.classList.toggle('on',x===b||r.refs.includes(+x.dataset.i)));
+  const row=(l,v)=>`<div class="np-r"><span>${esc(l)}</span><b>${esc(v)}</b></div>`;let rows='';
+  if(r.isTotal){const subs=r.parts[0].sub||[];rows=subs.map(o=>row(notesLabel(o.i),notesFmt(o.v,o.unit))).join('')||'<div class="np-r muted">Nothing above to add up yet.</div>'}
+  else rows=r.parts.map(p=>row(p.isTotal?'total above':p.ref!=null&&!p.label?`${p.raw} (line ${p.ref+1})`:p.ref!=null?(p.label?p.label+' · ':'')+p.raw:(p.label||''),p.cur==='USD'&&r.unit!=='USD'?`$${(p.v/notesFx()).toLocaleString('en-US',{maximumFractionDigits:2})} → ${fmt(p.v)}`:notesFmt(p.v,p.cur||r.unit))).join('');
+  const usd=r.tok.some(t=>t.cur==='USD')&&r.unit!=='USD'||r.unit==='USD'&&r.tok.some(t=>t.cur==='BASE');
+  pop.innerHTML=`<div class="np-t">${r.name?esc(r.name):r.isTotal?'Total of the lines above':'How this was worked out'}</div>${rows}
+    ${!r.isTotal&&!r.single?`<div class="np-x">${esc(notesExpr(r))}</div>`:''}<div class="np-r np-sum"><span>Result</span><b>${esc(notesFmt(r.v,r.unit))}</b></div>
+    ${usd?`<div class="np-n">Dollars at ₡${notesFx().toLocaleString('en-US')} per $1 (your rate in Settings).</div>`:''}
+    ${pinned?`<div class="np-a"><button class="btn sm" data-act="notesCopy" data-i="${i}">Copy</button><button class="btn sm pri" data-act="notesUse" data-i="${i}">Use as amount</button></div>`:''}`;
+  pop.hidden=false;pop.classList.toggle('pinned',pinned);
+  const wr=$('notesw').getBoundingClientRect(),br=b.getBoundingClientRect();let top=br.bottom-wr.top+6;
+  pop.style.top='0px';const h=pop.offsetHeight;if(top+h>wr.height-8)top=Math.max(44,br.top-wr.top-h-6);pop.style.top=top+'px'}
+function notesHide(){const pop=$('nw-pop');if(pop){pop.hidden=true;pop.classList.remove('pinned')}document.querySelectorAll('#nw-mir .nl.src,#nw-mir .nl.ref').forEach(d=>d.classList.remove('src','ref'));document.querySelectorAll('#nw-res .nr.on').forEach(x=>x.classList.remove('on'))}
+function notesLabel(i){const ta=$('nw-ta'),l=(ta.value.split('\n')[i]||'').trim().replace(/^[-•*]\s*/,'');return l.length>30?l.slice(0,29)+'…':l}
+function notesStat(){const ta=$('nw-ta'),f=$('nw-f');if(!ta||!f)return;const a=ta.selectionStart,b=ta.selectionEnd,math=notesRes.filter(r=>r.kind==='math');
+  if(document.activeElement===ta&&b>a){const before=ta.value.slice(0,a).split('\n').length-1,after=ta.value.slice(0,b).split('\n').length-1;let vals=[],unit=null;
+    if(after>before){math.filter(r=>r.i>=before&&r.i<=after&&!r.isTotal).forEach(r=>{vals.push(r.v);unit=unit===null?r.unit:unit===r.unit?unit:'BASE'})}
+    else{const sub=notesEval(ta.value.slice(a,b).replace(/[+\-*\/×÷^=]/g,' '),notesFx());sub.forEach(r=>{if(r.kind==='math')r.parts.forEach(p=>{vals.push(p.v);unit=unit===null?p.cur:unit===p.cur?unit:'BASE'})})}
+    if(vals.length){const sum=vals.reduce((x,y)=>x+y,0);f.innerHTML=`<span>Selected: <b>${vals.length}</b> value${vals.length>1?'s':''}</span><span>Sum <b>${esc(notesFmt(sum,unit))}</b></span>${vals.length>1?`<span>Average <b>${esc(notesFmt(sum/vals.length,unit))}</b></span>`:''}`;return}}
+  const tot=math.filter(r=>!r.isTotal).length;f.innerHTML=tot?`<span class="muted">Hover a result to see what went into it. Select lines to add them up.</span>`:`<span class="muted">Try “total”, “$40 in ₡”, “15% of 20000”, or “name = 5000”.</span>`}
+function placeWidgets(){const n=$('notesw'),a=$('accw');if(!a)return;const fl=a.parentNode===document.body&&!document.body.classList.contains('desk-open')&&innerWidth>900;a.style.right=fl&&n?(18+n.offsetWidth+10)+'px':''}
+Object.assign(acts,{
+  notesT(){notesOpen=!notesOpen;try{localStorage.setItem('moneta-notes',notesOpen?'1':'0')}catch(e){}notesPin=null;updNotes();if(notesOpen)setTimeout(()=>{const t=$('nw-ta');if(t){t.focus();notesLayout()}},30)},
+  notesNew(){const n=notesData(),p={id:uid(),text:'',upd:Date.now()};n.pages.unshift(p);n.cur=p.id;saveCfg();notesPin=null;updNotes();setTimeout(()=>$('nw-ta')&&$('nw-ta').focus(),30)},
+  notesDel(){const n=notesData();if(!(notesDelArm>Date.now())&&(notesPage().text||'').trim()){notesDelArm=Date.now()+3000;updNotes();toast('Click the bin again to delete this page.');setTimeout(()=>{notesDelArm=0;if($('notesw'))updNotes()},3100);return}
+    notesDelArm=0;n.pages=n.pages.filter(p=>p.id!==n.cur);if(!n.pages.length)n.pages=[{id:uid(),text:'',upd:Date.now()}];n.cur=n.pages[0].id;saveCfg();notesPin=null;updNotes()},
+  notesPin(d){const i=+d.i;if(notesPin===i){notesPin=null;notesHide();return}notesPin=i;notesShow(i,true)},
+  async notesCopy(d){const r=notesRes[+d.i];if(!r)return;const v=r.unit==='USD'?r.v/notesFx():r.v,txt=String(Math.round(v*100)/100);try{await navigator.clipboard.writeText(txt);toast('Copied '+txt)}catch(e){toast('Could not copy. Select the number and copy it instead.')}},
+  notesUse(d){const r=notesRes[+d.i];if(!r)return;const v=r.unit==='USD'?r.v/notesFx():r.v;ui.qa.amt=String(Math.round(Math.abs(v)*100)/100);notesPin=null;notesHide();setDesk(true,true);toast('Amount added to the Add panel'+(r.unit==='USD'?' (in dollars: pick a dollar account)':''))}});
+document.addEventListener('click',e=>{if(notesPin!=null&&!e.target.closest('#nw-pop,.nr')){notesPin=null;notesHide()}});
+document.addEventListener('keydown',e=>{if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key||'').toLowerCase()==='n'&&me&&loaded&&feat('notes')){e.preventDefault();e.stopPropagation();if(!notesOpen)acts.notesT();else{const t=$('nw-ta');if(t&&document.activeElement!==t)t.focus();else acts.notesT()}}},true);
+addEventListener('resize',()=>{notesLayout();placeWidgets()});
+{const _p2=paint;paint=function(){_p2.apply(this,arguments);try{updNotes()}catch(e){console.error(e)}}}
