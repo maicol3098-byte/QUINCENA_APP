@@ -1544,14 +1544,20 @@ function notesEval(text,fx){fx=+fx>0?+fx:1;const L=String(text||'').split('\n'),
     r.i=i;r.kind='math';if(name){r.name=name;if(norm(name))vars.set(norm(name),{v:r.v,unit:r.unit,line:i,name})}
     out.push(r);if(r.isTotal)scope=i+1});
   return out}
+// "1,500" and "1,500,000" are thousands, "98,72" is a decimal comma, "1.500,50" uses dots for thousands, "1.500.000" too
+function noteNum(r){const c=r.lastIndexOf(','),d=r.lastIndexOf('.');
+  if(c>=0&&d>=0)return c>d?parseFloat(r.replace(/\./g,'').replace(/,/g,'.')):parseFloat(r.replace(/,/g,''));
+  if(c>=0)return/^\d+,\d{1,2}$/.test(r)?parseFloat(r.replace(',','.')):parseFloat(r.replace(/,/g,''));
+  if(/^\d{1,3}(\.\d{3}){2,}$/.test(r))return parseFloat(r.replace(/\./g,''));
+  return parseFloat(r)}
 function noteLine(s,i,out,vars,scope,fx,norm){
-  s=s.replace(/=\s*$/,'');if(/\d/.test(s.replace(/\(?\b\d{1,2}\/\d{1,2}\b\)?/g,'')))s=s.replace(/(^|[^\d\s(+\-*\/])\s*\(?\b(\d{1,2})\/(\d{1,2})\b\)?(?=\s+[^\d\s+\-*\/]|\s*$|\s+\d)/g,'$1 ');s=s.replace(/\b\d{1,2}:\d{2}\b/g,' ').replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g,' ');
+  s=s.replace(/=\s*$/,'').replace(/^\s*=\s*/,'');if(/\d/.test(s.replace(/\(?\b\d{1,2}\/\d{1,2}\b\)?/g,'')))s=s.replace(/(^|[^\d\s(+\-*\/,.=×÷^xX])\s*\(?\b(\d{1,2})\/(\d{1,2})\b\)?(?=\s+[^\d\s+\-*\/]|\s*$|\s+\d)/g,'$1 ');s=s.replace(/\b\d{1,2}:\d{2}\b/g,' ').replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g,' ');
   // raw tokens
-  const re=/(US\$|[₡$])?\s?(\d[\d,]*(?:\.\d+)?|\.\d+)(?:\s?(k|K|mil|M)(?![A-Za-z]))?(%?)([A-Za-zÀ-ÿ]*)|([A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ_']*)|([+\-*\/×÷^()x])|(\S)/g;
+  const re=/(US\$|[₡$])?\s?(\d[\d,.]*\d|\d|\.\d+)(?:\s?(k|K|mil|M)(?![A-Za-z]))?(%?)([A-Za-zÀ-ÿ]*)|([A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ_']*)|([+\-*\/×÷^()x])|(\S)/g;
   const raw=[];let m;
   while((m=re.exec(s))){
     if(m[2]!=null){if(m[5]&&!/^(x)$/i.test(m[5])){raw.push({t:'w',w:m[0]});continue}
-      let v=parseFloat(m[2].replace(/,/g,''));const suf=m[3];if(suf==='k'||suf==='K'||suf==='mil')v*=1e3;else if(suf==='M')v*=1e6;
+      let v=noteNum(m[2]);const suf=m[3];if(suf==='k'||suf==='K'||suf==='mil')v*=1e3;else if(suf==='M')v*=1e6;
       const cur=m[1]?(m[1]==='₡'?'BASE':'USD'):null;raw.push({t:'n',v,cur,pct:!!m[4],raw:m[0].trim(),gap:m.index>0&&/\s/.test(s[m.index-1]||' ')});
       if(m[5])raw.push({t:'o',o:'*'});continue}
     if(m[6]){raw.push({t:'w',w:m[6]});continue}
@@ -1563,14 +1569,14 @@ function noteLine(s,i,out,vars,scope,fx,norm){
     if(t.t==='w'){
       // a stored name, possibly several words long
       let hit=null;for(const nm of names){const n=nm.split(' ').length;const cand=norm(raw.slice(k,k+n).map(x=>x.w||'').join(' '));if(raw.slice(k,k+n).every(x=>x.t==='w')&&cand===nm){hit={nm,n};break}}
-      if(hit){const vv=vars.get(hit.nm);tk.push({t:'n',v:vv.v,cur:vv.unit,raw:vv.name,label:label.join(' '),ref:vv.line,isVar:true});label=[];k+=hit.n-1;used=true;continue}
+      if(hit){const vv=vars.get(hit.nm);tk.push({t:'n',v:vv.unit==='USD'?vv.v/fx:vv.v,cur:vv.unit,raw:vv.name,label:label.join(' '),ref:vv.line,isVar:true});label=[];k+=hit.n-1;used=true;continue}
       const lw=t.w.toLowerCase(),kw=NOTE_KW[lw];
       if(kw==='total'){let v=0,refs=[],unit=null,parts=[];for(const o of out){if(o.i>=scope&&o.kind==='math'){v+=o.v;refs.push(o.i);parts.push(o);unit=unit===null?o.unit:unit===o.unit?unit:'BASE'}}
-        tk.push({t:'n',v,cur:unit,raw:'total',label:'',refs,isTotal:true,parts});label=[];used=true;continue}
-      if(kw==='prev'){const p=[...out].reverse().find(o=>o.kind==='math');if(p){tk.push({t:'n',v:p.v,cur:p.unit,raw:'previous',label:'',ref:p.i});used=true}label=[];continue}
+        tk.push({t:'n',v:unit==='USD'?v/fx:v,cur:unit,raw:'total',label:'',refs,isTotal:true,parts});label=[];used=true;continue}
+      if(kw==='prev'){const p=[...out].reverse().find(o=>o.kind==='math');if(p){tk.push({t:'n',v:p.unit==='USD'?p.v/fx:p.v,cur:p.unit,raw:'previous',label:'',ref:p.i});used=true}label=[];continue}
       if((lw==='in'||lw==='en'||lw==='to'||lw==='a')&&k>=raw.length-2){const nx=raw[k+1];
         if(nx&&nx.t==='w'&&NOTE_USD.test(nx.w)){target='USD';k++;continue}if(nx&&nx.t==='w'&&NOTE_BASE.test(nx.w)){target='BASE';k++;continue}}
-      if(NOTE_USD.test(lw)||NOTE_BASE.test(lw)){const pv=tk[tk.length-1];if(pv&&pv.t==='n'&&!pv.cur&&!pv.isVar){pv.cur=NOTE_USD.test(lw)?'USD':'BASE';continue}}
+      if(NOTE_USD.test(lw)||NOTE_BASE.test(lw)){const pv=tk[tk.length-1];if(pv&&pv.t==='n'&&!pv.cur&&!pv.isVar){let h=tk.length-1;while(h>=2&&tk[h-1].t==='o'&&(tk[h-1].o==='*'||tk[h-1].o==='/')&&tk[h-2].t==='n'&&!tk[h-2].isVar&&!tk[h-2].pct)h-=2;const tg=tk[h].cur?pv:tk[h];tg.cur=NOTE_USD.test(lw)?'USD':'BASE';continue}}
       if((lw==='of'||lw==='de')&&tk.length&&tk[tk.length-1].pct){tk.push({t:'of'});continue}
       if(lw==='x'&&tk.length&&(tk[tk.length-1].t==='n'||tk[tk.length-1].t===')')&&raw[k+1]&&(raw[k+1].t==='n'||raw[k+1].o==='(')){tk.push({t:'o',o:'*'});continue}
       if(lw==='por'&&tk.length&&tk[tk.length-1].t==='n'&&raw[k+1]&&raw[k+1].t==='n'){tk.push({t:'o',o:'*'});continue}
@@ -1610,7 +1616,8 @@ function noteLine(s,i,out,vars,scope,fx,norm){
     throw 0}
   let res;try{res=expr();if(p<T.length)return null}catch(e){return null}
   if(!isFinite(res.v))return null;
-  const parts=T.filter(t=>t.t==='n'&&!t.pct).map(t=>({label:t.label||'',raw:t.raw,v:valOf(t),cur:t.cur,ref:t.ref,refs:t.refs,isTotal:t.isTotal,sub:t.parts}));
+  const isF=t=>{const k=T.indexOf(t),o=x=>x&&x.t==='o'&&(x.o==='*'||x.o==='/');return!t.cur&&(o(T[k-1])||o(T[k+1]))};
+  const parts=T.filter(t=>t.t==='n'&&!t.pct).map(t=>({label:t.label||'',raw:t.raw,v:valOf(t),n:t.v,factor:isF(t),cur:t.cur,ref:t.ref,refs:t.refs,isTotal:t.isTotal,sub:t.parts}));
   const refs=[...new Set(T.flatMap(t=>t.refs||(t.ref!=null?[t.ref]:[])))];
   return{v:res.v,unit,expr:res.s,tok:T,parts,refs,isTotal:T.length===1&&!!T[0].isTotal,single:T.filter(t=>t.t==='n').length===1}}
 
@@ -1669,7 +1676,7 @@ function notesShow(i,pinned){const r=notesRes[i],pop=$('nw-pop'),b=document.quer
   document.querySelectorAll('#nw-res .nr').forEach(x=>x.classList.toggle('on',x===b||r.refs.includes(+x.dataset.i)));
   const row=(l,v)=>`<div class="np-r"><span>${esc(l)}</span><b>${esc(v)}</b></div>`;let rows='';
   if(r.isTotal){const subs=r.parts[0].sub||[];rows=subs.map(o=>row(notesLabel(o.i),notesFmt(o.v,o.unit))).join('')||'<div class="np-r muted">Nothing above to add up yet.</div>'}
-  else rows=r.parts.map(p=>row(p.isTotal?'total above':p.ref!=null&&!p.label?`${p.raw} (line ${p.ref+1})`:p.ref!=null?(p.label?p.label+' · ':'')+p.raw:(p.label||''),p.cur==='USD'&&r.unit!=='USD'?`$${(p.v/notesFx()).toLocaleString('en-US',{maximumFractionDigits:2})} → ${fmt(p.v)}`:notesFmt(p.v,p.cur||r.unit))).join('');
+  else rows=r.parts.map(p=>row(p.isTotal?'total above':p.ref!=null&&!p.label?`${p.raw} (line ${p.ref+1})`:p.ref!=null?(p.label?p.label+' · ':'')+p.raw:(p.label||''),p.factor?(+p.n).toLocaleString('en-US',{maximumFractionDigits:4}):p.cur==='USD'&&r.unit!=='USD'?`$${(p.v/notesFx()).toLocaleString('en-US',{maximumFractionDigits:2})} → ${fmt(p.v)}`:!p.cur&&r.unit==='USD'?fmt(p.v):notesFmt(p.v,p.cur||r.unit))).join('');
   const usd=r.tok.some(t=>t.cur==='USD')&&r.unit!=='USD'||r.unit==='USD'&&r.tok.some(t=>t.cur==='BASE');
   pop.innerHTML=`<div class="np-t">${r.name?esc(r.name):r.isTotal?'Total of the lines above':'How this was worked out'}</div>${rows}
     ${!r.isTotal&&!r.single?`<div class="np-x">${esc(notesExpr(r))}</div>`:''}<div class="np-r np-sum"><span>Result</span><b>${esc(notesFmt(r.v,r.unit))}</b></div>
