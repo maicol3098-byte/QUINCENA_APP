@@ -551,10 +551,10 @@ function payOwe(id){const dr=D.cards[id]||{},sel=selOn('draft',id)?new Set(selId
   if(!dr.noFundPay&&fundSrc())Object.values(fundPayFor(id,Ls)).forEach(v=>owe-=v);return r2(owe)}
 function payFit(id){const a=acc(id);if(!isCard(a))return null;const dr=D.cards[id]||{},p=ui.pay[id]||{},from=acc(p.from)||acc(C.settings.payDefault)||acc(a.payFrom)||C.accounts.find(x=>!isCard(x)&&!x.savings);if(!from||isCard(from))return null;
   const fid=isSav(from.id)?(p.f!=null?p.f:(a.payFund&&fund(a.payFund)?a.payFund:'')):'',fu=fund(fid),G=dGroups(id),auto=feat('autopay')&&!dr.noFundPay&&fundSrc();
-  const haveFrom=fu?(fundBals()[fu.id]||0)/fxOf(from.cur):balances()[from.id],avail=r2(haveFrom*fxOf(from.cur)/fxOf(a.cur)),sel=selOn('draft',id)?new Set(selIdx()):null;
+  const haveFrom=fu?(fundBals()[fu.id]||0)/fxOf(from.cur):balances()[from.id],avail=Math.floor(haveFrom*fxOf(from.cur)/fxOf(a.cur)*100+1e-6)/100,sel=selOn('draft',id)?new Set(selIdx()):null;
   const idx=(dr.lines||[]).map((l,i)=>i).filter(i=>{const l=dr.lines[i],g=G.find(x=>x.id===l.g);if(!(num(l.amt)>0)||(sel&&!sel.has(i)))return false;if(g&&acc(g.from))return false;if(auto&&!(g&&(g.from||g.f))&&fund(l.f)&&!isLoan(fund(l.f)))return false;return true});
   const owe=r2(idx.reduce((t,i)=>t-lineEff(dr.lines[i]),0));if(!(owe>avail+0.005))return null;
-  let cum=0,cut=-1,part=0;for(const i of idx){const v=-lineEff(dr.lines[i]);if(cum+v>avail+0.005){cut=i;part=Math.floor((avail-cum)*100)/100;break}cum+=v}
+  let cum=0,cut=-1,part=0;for(const i of idx){const v=-lineEff(dr.lines[i]);if(cum+v>avail+0.005){cut=i;part=Math.floor((avail-cum)*100+1e-6)/100;break}cum+=v}
   return{who:fu?fu.name:from.name,haveFrom:r2(haveFrom),from,short:r2(owe-avail),idx,cut,part,rest:cut>=0?r2(num(dr.lines[cut].amt)-part):0}}
 function draftTotals(id){const a=acc(id),bal=balances(),df=draftDiff(id,bal),exp=bal[id]+effSum(id);
   return`<span>${isCard(a)?'Owed':'Balance'} after these lines <b>${fmt(isCard(a)?-exp:exp,a.cur)}</b></span>${df==null?'<span class="muted">Type the bank balance to compare</span>':Math.abs(df)<1?'<span class="tag ok">matches the bank</span>':`<span class="tag warn">${fmt(Math.abs(df),a.cur)} ${isCard(a)?(df<0?'more owed at the bank: a charge is missing':'less owed at the bank: a payment or refund is missing'):(df<0?'less in the bank: spending is missing':'more in the bank: an income or a transfer in is missing')}</span>`}${a.cur!==C.settings.base?`<span class="muted small">≈ ${fmt(Math.abs(exp)*fxOf(a.cur))}</span>`:''}${fundPayNote(id)}`}
