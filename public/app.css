@@ -651,3 +651,5 @@ tr[data-row] input[id$="-d"]{min-width:126px}
 .need{outline:2px solid var(--red)!important;outline-offset:1px}
 /* the colón value next to a dollar group total */
 .grph .gfx{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:-4px}
+/* the colón value of a dollar selection */
+.selbar .selfx{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums;margin-left:-4px}
